@@ -1,0 +1,23 @@
+{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "postinstall": "node scripts/patch-moq-publish.mjs",
+    "predev": "node scripts/patch-moq-publish.mjs",
+    "prebuild": "node scripts/patch-moq-publish.mjs",
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "~7.0.2",
+    "vite": "^8.3.5"
+  },
+  "dependencies": {
+    "@moq/net": "^0.4.8",
+    "@moq/publish": "0.5.6",
+    "@moq/watch": "^0.6.6"
+  }
+}

@@ -1,0 +1,96 @@
+type WorkerMessage = { type: 'start'; screenFrames: ReadableStream<VideoFrame>; cameraFrames: ReadableStream<VideoFrame>; width: number; height: number; pageTimeOrigin: number }
+
+const scope = self as unknown as {
+  addEventListener(type: 'message', listener: (event: MessageEvent<WorkerMessage>) => void): void
+  postMessage(message: unknown, transfer?: Transferable[]): void
+}
+
+let screenReader: ReadableStreamDefaultReader<VideoFrame> | undefined
+let cameraReader: ReadableStreamDefaultReader<VideoFrame> | undefined
+let cameraFrame: VideoFrame | undefined
+let canvas: OffscreenCanvas | undefined
+let context: OffscreenCanvasRenderingContext2D | undefined
+let lastTimestamp = 0
+let pageTimeOrigin = 0
+
+function reportError(error: unknown) {
+  scope.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+}
+
+function drawCamera(frame: VideoFrame, x: number, y: number, width: number, height: number) {
+  if (!context) return
+  const boxAspect = width / height
+  const frameAspect = frame.displayWidth / frame.displayHeight
+  const cropWidth = frameAspect > boxAspect ? frame.displayHeight * boxAspect : frame.displayWidth
+  const cropHeight = frameAspect > boxAspect ? frame.displayHeight : frame.displayWidth / boxAspect
+  const cropX = (frame.displayWidth - cropWidth) / 2
+  const cropY = (frame.displayHeight - cropHeight) / 2
+  context.drawImage(frame, cropX, cropY, cropWidth, cropHeight, x, y, width, height)
+}
+
+async function pumpCamera() {
+  if (!cameraReader) return
+  try {
+    while (true) {
+      const { value, done } = await cameraReader.read()
+      if (done) return
+      cameraFrame?.close()
+      cameraFrame = value
+    }
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function pumpScreen() {
+  if (!screenReader || !context || !canvas) return
+  try {
+    while (true) {
+      const { value, done } = await screenReader.read()
+      if (done) throw new Error('The shared screen stopped producing video frames.')
+      const margin = Math.round(canvas.width * 0.025)
+      const insetWidth = Math.round(canvas.width * 0.24)
+      const insetHeight = Math.round(insetWidth * 9 / 16)
+      const x = canvas.width - insetWidth - margin
+      const y = canvas.height - insetHeight - margin
+      context.drawImage(value, 0, 0, canvas.width, canvas.height)
+      if (cameraFrame) {
+        context.save()
+        context.shadowColor = '#000a'
+        context.shadowBlur = Math.max(6, margin / 2)
+        context.fillStyle = '#111'
+        context.fillRect(x - 2, y - 2, insetWidth + 4, insetHeight + 4)
+        context.shadowBlur = 0
+        drawCamera(cameraFrame, x, y, insetWidth, insetHeight)
+        context.restore()
+      }
+      // FrameSource timestamps must use the same performance.now() epoch as the
+      // audio capture clock. Track frame timestamps can use a different origin.
+      const pageTime = performance.timeOrigin + performance.now() - pageTimeOrigin
+      const timestamp = Math.max(Math.round(pageTime * 1_000), lastTimestamp + 1)
+      lastTimestamp = timestamp
+      value.close()
+      const frame = new VideoFrame(canvas, { timestamp })
+      scope.postMessage({ type: 'frame', frame }, [frame])
+    }
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+scope.addEventListener('message', event => {
+  const message = event.data
+  try {
+    screenReader = message.screenFrames.getReader()
+    cameraReader = message.cameraFrames.getReader()
+    pageTimeOrigin = message.pageTimeOrigin
+    canvas = new OffscreenCanvas(message.width, message.height)
+    context = canvas.getContext('2d') ?? undefined
+    if (!context) throw new Error('Could not create the webcam compositor canvas.')
+    void pumpCamera()
+    scope.postMessage({ type: 'ready' })
+    void pumpScreen()
+  } catch (error) {
+    reportError(error)
+  }
+})
