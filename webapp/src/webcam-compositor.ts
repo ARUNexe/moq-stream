@@ -23,15 +23,20 @@ export async function createWebcamCompositor(screenTrack: MediaStreamTrack, came
   const screenCopy = screenTrack.clone()
   const cameraCopy = cameraTrack.clone()
   const Processor = (globalThis as unknown as { MediaStreamTrackProcessor?: TrackProcessorConstructor }).MediaStreamTrackProcessor
-  if (!Processor) {
+  let screenFrames: ReadableStream<VideoFrame>
+  let cameraFrames: ReadableStream<VideoFrame>
+  let worker: Worker
+  try {
+    if (!Processor) throw new Error('This browser does not support webcam overlay frame processing.')
+    screenFrames = new Processor({ track: screenCopy }).readable
+    cameraFrames = new Processor({ track: cameraCopy }).readable
+    worker = new Worker(new URL('./webcam-compositor.worker.ts', import.meta.url), { type: 'module' })
+  } catch (error) {
     screenCopy.stop()
     cameraCopy.stop()
     previewStream.getTracks().forEach(track => track.stop())
-    throw new Error('This browser does not support webcam overlay frame processing.')
+    throw error
   }
-  const screenFrames = new Processor({ track: screenCopy }).readable
-  const cameraFrames = new Processor({ track: cameraCopy }).readable
-  const worker = new Worker(new URL('./webcam-compositor.worker.ts', import.meta.url), { type: 'module' })
 
   let readyResolve!: () => void
   let readyReject!: (error: Error) => void

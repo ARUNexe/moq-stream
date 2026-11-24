@@ -135,10 +135,11 @@ button { color: inherit; }
 .watch-heading h1 { margin: 0; font: 600 24px Manrope, sans-serif; letter-spacing: -.5px; }
 .watch-live { display: inline-flex; align-items: center; gap: 7px; color: #c7c8bd; font: 9px var(--mono); letter-spacing: .1em; }
 .watch-player { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #30312b; border-radius: 8px; background: #080907; }
-.watch-player moq-watch, .watch-player canvas { display: block; width: 100%; height: 100%; }
+.watch-player moq-watch-ui { display: block; width: 100%; }
+.watch-player moq-watch { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.watch-player canvas { display: block; width: 100%; height: 100%; }
 .watch-player canvas { object-fit: contain; }
 .watch-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; color: var(--muted); font-size: 11px; }
-.watch-footer .sound-button { min-width: 68px; }
 @media (max-width: 600px) { .watch-heading { margin-top: 25px; } .watch-heading h1 { font-size: 20px; } .watch-player { margin-top: 4px; } }
 
 /* Stream cards open a dedicated player page. */
@@ -146,11 +147,8 @@ button { color: inherit; }
 .stream-card:hover { transform: translateY(-2px); border-color: #69724e; }
 .watch-page { position: fixed; inset: 0; z-index: 8; width: 100%; max-width: none; margin: 0; padding: 20px clamp(16px, 4vw, 64px) 24px; overflow: auto; background: #0c0d0b; }
 .watch-toolbar { display: flex; align-items: center; justify-content: space-between; }
-.fullscreen-button { padding: 9px 12px; border: 1px solid #414239; border-radius: 6px; background: #1b1c18; color: #e6e7dc; font-size: 11px; cursor: pointer; }
 .watch-heading { max-width: 1280px; margin: 20px auto 14px; }
 .watch-heading h1 { font-size: clamp(18px, 2.5vw, 26px); }
-.watch-player { width: min(100%, 1600px); height: min(78vh, calc(100vw * .5625)); min-height: 220px; aspect-ratio: 16 / 9; margin: 0 auto; border: 1px solid #252620; border-radius: 8px; }
-.watch-player:fullscreen { width: 100vw; height: 100vh; max-width: none; max-height: none; border: 0; border-radius: 0; background: #000; }
-.watch-player:fullscreen moq-watch, .watch-player:fullscreen canvas { width: 100%; height: 100%; }
+.watch-player { width: min(100%, 1600px, 138.66vh); aspect-ratio: 16 / 9; margin: 0 auto; border: 1px solid #252620; border-radius: 8px; }
 .watch-footer { width: min(100%, 1600px); margin: 0 auto; }
-@media (max-width: 600px) { .watch-page { padding: 14px 12px 20px; } .watch-heading { margin: 18px 0 12px; } .watch-player { height: 56.25vw; min-height: 200px; } }
+@media (max-width: 600px) { .watch-page { padding: 14px 12px 20px; } .watch-heading { margin: 18px 0 12px; } }

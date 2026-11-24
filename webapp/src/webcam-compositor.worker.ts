@@ -19,6 +19,7 @@ function reportError(error: unknown) {
 
 function drawCamera(frame: VideoFrame, x: number, y: number, width: number, height: number) {
   if (!context) return
+  if (!frame.displayWidth || !frame.displayHeight) return
   const boxAspect = width / height
   const frameAspect = frame.displayWidth / frame.displayHeight
   const cropWidth = frameAspect > boxAspect ? frame.displayHeight * boxAspect : frame.displayWidth
@@ -48,30 +49,37 @@ async function pumpScreen() {
     while (true) {
       const { value, done } = await screenReader.read()
       if (done) throw new Error('The shared screen stopped producing video frames.')
-      const margin = Math.round(canvas.width * 0.025)
-      const insetWidth = Math.round(canvas.width * 0.24)
-      const insetHeight = Math.round(insetWidth * 9 / 16)
-      const x = canvas.width - insetWidth - margin
-      const y = canvas.height - insetHeight - margin
-      context.drawImage(value, 0, 0, canvas.width, canvas.height)
-      if (cameraFrame) {
-        context.save()
-        context.shadowColor = '#000a'
-        context.shadowBlur = Math.max(6, margin / 2)
-        context.fillStyle = '#111'
-        context.fillRect(x - 2, y - 2, insetWidth + 4, insetHeight + 4)
-        context.shadowBlur = 0
-        drawCamera(cameraFrame, x, y, insetWidth, insetHeight)
-        context.restore()
+      try {
+        const margin = Math.round(canvas.width * 0.025)
+        const insetWidth = Math.round(canvas.width * 0.24)
+        const insetHeight = Math.round(insetWidth * 9 / 16)
+        const x = canvas.width - insetWidth - margin
+        const y = canvas.height - insetHeight - margin
+        context.drawImage(value, 0, 0, canvas.width, canvas.height)
+        if (cameraFrame) {
+          context.save()
+          context.shadowColor = '#000a'
+          context.shadowBlur = Math.max(6, margin / 2)
+          context.fillStyle = '#111'
+          context.fillRect(x - 2, y - 2, insetWidth + 4, insetHeight + 4)
+          context.shadowBlur = 0
+          drawCamera(cameraFrame, x, y, insetWidth, insetHeight)
+          context.restore()
+        }
+        // FrameSource timestamps share the page's performance.now() epoch used by audio.
+        const pageTime = performance.timeOrigin + performance.now() - pageTimeOrigin
+        const timestamp = Math.max(Math.round(pageTime * 1_000), lastTimestamp + 1)
+        lastTimestamp = timestamp
+        const frame = new VideoFrame(canvas, { timestamp })
+        try {
+          scope.postMessage({ type: 'frame', frame }, [frame])
+        } catch (error) {
+          frame.close()
+          throw error
+        }
+      } finally {
+        value.close()
       }
-      // FrameSource timestamps must use the same performance.now() epoch as the
-      // audio capture clock. Track frame timestamps can use a different origin.
-      const pageTime = performance.timeOrigin + performance.now() - pageTimeOrigin
-      const timestamp = Math.max(Math.round(pageTime * 1_000), lastTimestamp + 1)
-      lastTimestamp = timestamp
-      value.close()
-      const frame = new VideoFrame(canvas, { timestamp })
-      scope.postMessage({ type: 'frame', frame }, [frame])
     }
   } catch (error) {
     reportError(error)

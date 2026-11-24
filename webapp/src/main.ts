@@ -1,4 +1,5 @@
 ﻿import '@moq/watch/element'
+import '@moq/watch/ui'
 import * as Moq from '@moq/net'
 import { shareScreen } from './screen-broadcast'
 import { synchronizeVideoToAudio } from './audio-video-sync'
@@ -30,10 +31,10 @@ app.innerHTML = `
   </main>
 
   <section class="watch-page" id="watch-page" hidden aria-live="polite">
-    <div class="watch-toolbar"><button class="back-button" id="back-to-streams" type="button">&#x2190;<span>All streams</span></button><button class="fullscreen-button" id="fullscreen-watch" type="button">Fullscreen</button></div>
+    <div class="watch-toolbar"><button class="back-button" id="back-to-streams" type="button">&#x2190;<span>All streams</span></button></div>
     <div class="watch-heading"><div><p class="eyebrow">NOW WATCHING</p><h1 id="watch-title"></h1></div><span class="watch-live"><i></i> LIVE</span></div>
     <div class="watch-player" id="watch-player"></div>
-    <div class="watch-footer"><span>Live creator</span><button class="sound-button" id="watch-sound" type="button">Unmute</button></div>
+    <div class="watch-footer"><span>Live creator</span></div>
   </section>
 
   <dialog class="live-dialog" id="live-dialog" aria-labelledby="dialog-title">
@@ -63,11 +64,13 @@ const emptyState = document.querySelector<HTMLDivElement>('#empty-state')!
 const streamCount = document.querySelector<HTMLSpanElement>('#stream-count')!
 const searchInput = document.querySelector<HTMLInputElement>('#stream-search')!
 const dialog = document.querySelector<HTMLDialogElement>('#live-dialog')!
+const webcamCheckbox = document.querySelector<HTMLInputElement>('#webcam-overlay')!
+const captureError = document.querySelector<HTMLParagraphElement>('#capture-error')!
 const toast = document.querySelector<HTMLDivElement>('#toast')!
 const watchPage = document.querySelector<HTMLElement>('#watch-page')!
 const watchHost = document.querySelector<HTMLDivElement>('#watch-player')!
 const watchTitle = document.querySelector<HTMLHeadingElement>('#watch-title')!
-const watchSound = document.querySelector<HTMLButtonElement>('#watch-sound')!
+
 type RelayCredentials = { relay_url: string; token: string }
 let subscriberUrl = ''
 let publishUrl = ''
@@ -139,6 +142,7 @@ function renderWatchPage() {
   if (watchHost.dataset.path === path) return
 
   const player = document.createElement('moq-watch') as MoqWatch
+  const playerUi = document.createElement('moq-watch-ui')
   synchronizeVideoToAudio(player)
   player.setAttribute('url', subscriberUrl)
   player.setAttribute('name', path)
@@ -147,6 +151,7 @@ function renderWatchPage() {
   player.setAttribute('buffer', '750ms')
   const canvas = document.createElement('canvas')
   player.append(canvas)
+  playerUi.append(player)
   // Keep audio delivery active while this page is open. Mute can then stop
   // playback without racing an unsubscribe against the next subscribe.
   player.signals.run(effect => {
@@ -156,9 +161,8 @@ function renderWatchPage() {
     const subscription = broadcast.track(track).subscribe()
     effect.cleanup(() => subscription.close())
   })
-  watchHost.replaceChildren(player)
+  watchHost.replaceChildren(playerUi)
   watchHost.dataset.path = path
-  watchSound.textContent = 'Unmute'
 }
 
 function renderStreams() {
@@ -233,8 +237,6 @@ function stopBroadcast() {
 
 document.querySelectorAll<HTMLButtonElement>('#open-live, #empty-go-live').forEach((button) => button.addEventListener('click', openLiveDialog))
 document.querySelector<HTMLButtonElement>('#close-dialog')!.addEventListener('click', () => dialog.close())
-const webcamCheckbox = document.querySelector<HTMLInputElement>('#webcam-overlay')!
-const captureError = document.querySelector<HTMLParagraphElement>('#capture-error')!
 webcamCheckbox.addEventListener('change', async () => {
   captureError.hidden = true
   if (!webcamCheckbox.checked) {
@@ -264,16 +266,6 @@ document.querySelector<HTMLButtonElement>('#stop-broadcast')!.addEventListener('
 document.querySelector<HTMLButtonElement>('#dock-stop')!.addEventListener('click', stopBroadcast)
 document.querySelector<HTMLButtonElement>('#manage-live')!.addEventListener('click', openLiveDialog)
 document.querySelector<HTMLButtonElement>('#back-to-streams')!.addEventListener('click', () => { location.hash = 'streams' })
-document.querySelector<HTMLButtonElement>('#fullscreen-watch')!.addEventListener('click', () => {
-  void watchHost.requestFullscreen()
-})
-watchSound.addEventListener('click', () => {
-  const player = watchHost.querySelector<MoqWatch>('moq-watch')
-  if (!player) return
-  const isMuted = player.muted
-  player.muted = !isMuted
-  watchSound.textContent = isMuted ? 'Mute' : 'Unmute'
-})
 searchInput.addEventListener('input', renderStreams)
 
 document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener('click', async () => {
@@ -295,6 +287,7 @@ document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener(
     showToast('Wait for webcam access to finish, or turn off the webcam overlay.')
     return
   }
+  const camera = webcamOverlay ? webcamStream : null
   captureError.hidden = true
   captureError.textContent = ''
   starting = true
@@ -305,7 +298,7 @@ document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener(
   video.autoplay = true
   video.playsInline = true
   try {
-    publisher = await shareScreen(publishUrl, path, video, stopBroadcast, webcamOverlay ? webcamStream! : undefined)
+    publisher = await shareScreen(publishUrl, path, video, stopBroadcast, camera ?? undefined)
     publishedPath = path
     document.querySelector<HTMLDivElement>('#publisher-host')!.replaceChildren(video)
     document.querySelector<HTMLDivElement>('#setup-panel')!.hidden = true
