@@ -99,5 +99,18 @@ export async function createWebcamCompositor(screenTrack: MediaStreamTrack, came
     frames,
     frameRate: screenSettings.frameRate || 30,
   }
-  return { source, previewStream, close: stop }
+  function setOverlay(x: number, y: number, overlayWidth: number) {
+    const maxWidth = Math.min(0.6, 0.9 / ((width / height) * 9 / 16))
+    const widthFraction = Math.max(0.1, Math.min(maxWidth, overlayWidth))
+    const heightFraction = widthFraction * (width / height) * 9 / 16
+    const position = {
+      x: Math.max(0, Math.min(1 - widthFraction, x)),
+      y: Math.max(0, Math.min(1 - heightFraction, y)),
+      width: widthFraction,
+    }
+    worker.postMessage({ type: 'overlay', ...position })
+    return position
+  }
+
+  return { source, previewStream, close: stop, setOverlay }
 }

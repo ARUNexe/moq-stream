@@ -1,4 +1,6 @@
-type WorkerMessage = { type: 'start'; screenFrames: ReadableStream<VideoFrame>; cameraFrames: ReadableStream<VideoFrame>; width: number; height: number; pageTimeOrigin: number }
+type WorkerMessage =
+  | { type: 'start'; screenFrames: ReadableStream<VideoFrame>; cameraFrames: ReadableStream<VideoFrame>; width: number; height: number; pageTimeOrigin: number }
+  | { type: 'overlay'; x: number; y: number; width: number }
 
 const scope = self as unknown as {
   addEventListener(type: 'message', listener: (event: MessageEvent<WorkerMessage>) => void): void
@@ -12,6 +14,7 @@ let canvas: OffscreenCanvas | undefined
 let context: OffscreenCanvasRenderingContext2D | undefined
 let lastTimestamp = 0
 let pageTimeOrigin = 0
+let overlay = { x: 0.735, y: 0.84, width: 0.24 }
 
 function reportError(error: unknown) {
   scope.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -50,11 +53,11 @@ async function pumpScreen() {
       const { value, done } = await screenReader.read()
       if (done) throw new Error('The shared screen stopped producing video frames.')
       try {
-        const margin = Math.round(canvas.width * 0.025)
-        const insetWidth = Math.round(canvas.width * 0.24)
+        const insetWidth = Math.round(canvas.width * overlay.width)
         const insetHeight = Math.round(insetWidth * 9 / 16)
-        const x = canvas.width - insetWidth - margin
-        const y = canvas.height - insetHeight - margin
+        const x = Math.round(canvas.width * overlay.x)
+        const y = Math.round(canvas.height * overlay.y)
+        const margin = Math.round(canvas.width * 0.006)
         context.drawImage(value, 0, 0, canvas.width, canvas.height)
         if (cameraFrame) {
           context.save()
@@ -88,11 +91,16 @@ async function pumpScreen() {
 
 scope.addEventListener('message', event => {
   const message = event.data
+  if (message.type === 'overlay') {
+    overlay = { x: message.x, y: message.y, width: message.width }
+    return
+  }
   try {
     screenReader = message.screenFrames.getReader()
     cameraReader = message.cameraFrames.getReader()
     pageTimeOrigin = message.pageTimeOrigin
     canvas = new OffscreenCanvas(message.width, message.height)
+    overlay.y = 1 - overlay.width * (canvas.width / canvas.height) * 9 / 16 - 0.025
     context = canvas.getContext('2d') ?? undefined
     if (!context) throw new Error('Could not create the webcam compositor canvas.')
     void pumpCamera()
