@@ -12,9 +12,11 @@ export function audioPlaybackTime(
   return timestamp + (contextTime - observedContextTime - latencySeconds) * 1000
 }
 
-export function synchronizeVideoToAudio(player: MoqWatch) {
+// ADMIN CHANGE: optional diagnostic override layered over moq-watch's shared sync clock.
+export function synchronizeVideoToAudio(player: MoqWatch, initiallyEnabled = true) {
   const originalWait = player.sync.wait.bind(player.sync)
   let closed = false
+  let enabled = initiallyEnabled
   let context: AudioContext | undefined
   let timestamp: number | undefined
   let observedContextTime = 0
@@ -33,6 +35,7 @@ export function synchronizeVideoToAudio(player: MoqWatch) {
 
   player.sync.wait = async (target: Time.Milli) => {
     while (!closed) {
+      if (!enabled) return originalWait(target)
       // With audio off, retain the normal video-only playback clock.
       if (player.muted || player.paused || !context || context.state !== 'running') {
         return originalWait(target)
@@ -53,4 +56,8 @@ export function synchronizeVideoToAudio(player: MoqWatch) {
     for (const [timer, resolve] of pending) { clearTimeout(timer); resolve() }
     pending.clear()
   })
+
+  return {
+    setEnabled(value: boolean) { enabled = value },
+  }
 }

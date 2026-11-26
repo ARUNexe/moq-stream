@@ -36,6 +36,18 @@ button { color: inherit; }
 .go-live-button:hover, .start-button:hover, .empty-action:hover { background: #dfff8e; transform: translateY(-1px); }
 .go-live-button .plus { margin-right: 4px; font-size: 16px; vertical-align: -1px; }
 .avatar { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid #4a4b42; border-radius: 50%; color: #d4d5cc; font-size: 11px; }
+.profile-button { display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: transparent; color: #d4d5cc; font-size: 11px; cursor: pointer; }
+.profile-button:hover .avatar { border-color: var(--lime); color: var(--lime); }
+.profile-dialog { width: min(420px, calc(100vw - 32px)); padding: 0; border: 1px solid #42443a; border-radius: 12px; background: #171814; color: #f2f1eb; box-shadow: 0 24px 80px #0009; }
+.profile-dialog::backdrop { background: #050604c9; backdrop-filter: blur(5px); }
+.profile-card { position: relative; padding: 28px; }
+.profile-close { position: absolute; top: 15px; right: 16px; width: 30px; height: 30px; border: 1px solid #393a33; border-radius: 50%; background: #20211d; color: #deded6; font-size: 20px; cursor: pointer; }
+.profile-card h2 { margin: 0; font: 700 22px Manrope, sans-serif; letter-spacing: -.5px; }
+.profile-copy { margin: 8px 0 22px; color: var(--muted); font-size: 12px; }
+.profile-card .title-input { margin-top: 8px; }
+.profile-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.profile-actions .source-button, .profile-actions .start-button { width: auto; min-width: 120px; margin: 0; }
+.profile-error { margin: 9px 0 0; color: #ff9c91; font-size: 11px; }
 .page-shell { max-width: 1240px; min-height: calc(100vh - 72px); margin: 0 auto; padding: 48px 30px 24px; }
 .browse-heading { display: flex; justify-content: space-between; align-items: end; gap: 28px; margin-bottom: 38px; }
 .eyebrow { margin: 0 0 9px; color: var(--lime); font: 9px var(--mono); letter-spacing: .16em; }
@@ -50,7 +62,7 @@ button { color: inherit; }
 .stream-count { color: var(--muted); font-size: 11px; }
 .section-live { display: flex; align-items: center; gap: 7px; color: #aaa99e; font: 9px var(--mono); letter-spacing: .1em; }
 .stream-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 20px; }
-.stream-card { min-width: 0; overflow: hidden; border: 1px solid #2d2e28; border-radius: 9px; background: #181915; transition: border-color .18s, transform .18s; }
+.stream-card-owner { color: #92948a; font-size: 10px; }
 .stream-card:hover { border-color: #535744; }
 .stream-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #343a23, #11120f 72%); }
 .stream-media::after { position: absolute; inset: 45% 0 0; z-index: 1; content: ''; pointer-events: none; background: linear-gradient(transparent, #0708068c); }
@@ -161,6 +173,11 @@ button { color: inherit; }
 .watch-player canvas { display: block; width: 100%; height: 100%; }
 .watch-player canvas { object-fit: contain; }
 .watch-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; color: var(--muted); font-size: 11px; }
+/* ADMIN CHANGE START: temporary sync comparison control. */
+.admin-sync-toggle { padding: 6px 9px; border: 1px solid #586143; border-radius: 5px; background: #23281b; color: var(--lime); font: 9px var(--mono); letter-spacing: .04em; cursor: pointer; }
+.admin-sync-toggle.is-off { border-color: #414239; background: #1b1c18; color: #a6a89c; }
+.admin-sync-toggle:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+/* ADMIN CHANGE END */
 @media (max-width: 600px) { .watch-heading { margin-top: 25px; } .watch-heading h1 { font-size: 20px; } .watch-player { margin-top: 4px; } }
 
 /* Stream cards open a dedicated player page. */
@@ -173,3 +190,4 @@ button { color: inherit; }
 .watch-player { width: min(100%, 1600px, 138.66vh); aspect-ratio: 16 / 9; margin: 0 auto; border: 1px solid #252620; border-radius: 8px; }
 .watch-footer { width: min(100%, 1600px); margin: 0 auto; }
 @media (max-width: 600px) { .watch-page { padding: 14px 12px 20px; } .watch-heading { margin: 18px 0 12px; } }
+@media (max-width: 600px) { .profile-button > span:last-child { display: none; } .profile-card { padding: 24px 20px; } }

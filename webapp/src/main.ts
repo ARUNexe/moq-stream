@@ -13,7 +13,7 @@ app.innerHTML = `
   <header class="topbar">
     <a class="brand" href="#streams" aria-label="Moq Live home"><span class="brand-mark">m</span><span>moq<span class="brand-dot">.</span>live</span></a>
     <nav class="main-nav" aria-label="Main navigation"><a class="nav-link active" href="#streams">Browse</a></nav>
-    <div class="topbar-actions"><span class="relay-status"><i></i> RELAY</span><button class="go-live-button" id="open-live"><span class="plus">+</span> Go live</button><span class="avatar" aria-label="Your profile">G</span></div>
+    <div class="topbar-actions"><span class="relay-status"><i></i> SERVER</span><button class="go-live-button" id="open-live"><span class="plus">+</span> Go live</button><button class="profile-button" id="open-profile" type="button" aria-label="Edit username"><span class="avatar" id="username-avatar">G</span><span id="username-label">Guest</span></button></div>
   </header>
 
   <main class="page-shell" id="streams">
@@ -23,7 +23,7 @@ app.innerHTML = `
     </section>
 
     <section class="stream-section" aria-labelledby="streams-title">
-      <div class="section-heading"><div><h2 id="streams-title">Live now</h2><span id="stream-count" class="stream-count">Connecting to relay…</span></div><span class="section-live"><i></i> LIVE</span></div>
+      <div class="section-heading"><div><h2 id="streams-title">Live now</h2><span id="stream-count" class="stream-count">Connecting to server…</span></div><span class="section-live"><i></i> LIVE</span></div>
       <div id="stream-grid" class="stream-grid" aria-live="polite"></div>
       <div id="empty-state" class="empty-state" hidden><div class="empty-icon">&#x223F;</div><h3 id="empty-title">No live streams yet</h3><p id="empty-copy">Start a broadcast and it will appear here.</p><button class="empty-action" id="empty-go-live">Go live <span>&#x2197;</span></button></div>
     </section>
@@ -34,7 +34,11 @@ app.innerHTML = `
     <div class="watch-toolbar"><button class="back-button" id="back-to-streams" type="button">&#x2190;<span>All streams</span></button></div>
     <div class="watch-heading"><div><p class="eyebrow">NOW WATCHING</p><h1 id="watch-title"></h1></div><span class="watch-live"><i></i> LIVE</span></div>
     <div class="watch-player" id="watch-player"></div>
-    <div class="watch-footer"><span>Live creator</span></div>
+    <div class="watch-footer"><span id="watch-creator">Live creator</span>
+      <!-- ADMIN CHANGE START: temporary client control for comparing custom and built-in sync. -->
+      <button class="admin-sync-toggle" id="admin-sync-toggle" type="button" aria-pressed="true">ADMIN · Custom sync ON</button>
+      <!-- ADMIN CHANGE END -->
+    </div>
   </section>
 
   <section class="broadcast-page" id="broadcast-page" hidden>
@@ -66,11 +70,23 @@ app.innerHTML = `
       </aside>
     </div>
   </section>
+  <dialog class="profile-dialog" id="profile-dialog" aria-labelledby="profile-title">
+    <div class="profile-card">
+      <button class="profile-close" id="close-profile" type="button" aria-label="Close">×</button>
+      <p class="eyebrow">YOUR PROFILE</p>
+      <h2 id="profile-title">Choose a username</h2>
+      <p class="profile-copy">This name appears beside your live streams.</p>
+      <label class="field-label" for="username-input">USERNAME</label>
+      <input class="title-input" id="username-input" minlength="3" maxlength="32" pattern="[A-Za-z0-9_-]+" autocomplete="nickname" required>
+      <p class="profile-error" id="username-error" role="alert" hidden></p>
+      <div class="profile-actions"><button class="source-button" id="cancel-profile" type="button">Cancel</button><button class="start-button" id="save-username" type="button">Save username</button></div>
+    </div>
+  </dialog>
   <div class="live-dock" id="live-dock" hidden><span class="dock-pulse"></span><div><b>You’re live</b><small id="dock-title"></small></div><button id="manage-live">Manage</button><button class="dock-stop" id="dock-stop" aria-label="Stop broadcast">×</button></div>
   <div class="toast" id="toast" role="status"></div>
 `
 
-type StreamInfo = { path: string; title: string }
+type StreamInfo = { stream_id: string; path: string; title: string; username: string }
 const streams = new Map<string, StreamInfo>()
 const streamGrid = document.querySelector<HTMLDivElement>('#stream-grid')!
 const browsePage = document.querySelector<HTMLElement>('#streams')!
@@ -95,56 +111,135 @@ const toast = document.querySelector<HTMLDivElement>('#toast')!
 const watchPage = document.querySelector<HTMLElement>('#watch-page')!
 const watchHost = document.querySelector<HTMLDivElement>('#watch-player')!
 const watchTitle = document.querySelector<HTMLHeadingElement>('#watch-title')!
+const watchCreator = document.querySelector<HTMLSpanElement>('#watch-creator')!
+const openProfileButton = document.querySelector<HTMLButtonElement>('#open-profile')!
+const profileDialog = document.querySelector<HTMLDialogElement>('#profile-dialog')!
+const usernameInput = document.querySelector<HTMLInputElement>('#username-input')!
+const usernameError = document.querySelector<HTMLParagraphElement>('#username-error')!
+const usernameLabel = document.querySelector<HTMLSpanElement>('#username-label')!
+const usernameAvatar = document.querySelector<HTMLSpanElement>('#username-avatar')!
+const saveUsernameButton = document.querySelector<HTMLButtonElement>('#save-username')!
+// ADMIN CHANGE: remove this state and the marked control to remove the sync comparison toggle.
+const adminSyncToggle = document.querySelector<HTMLButtonElement>('#admin-sync-toggle')!
 
 type RelayCredentials = { relay_url: string; token: string }
-let subscriberUrl = ''
-let publishUrl = ''
-let relayCredentialsReady = false
+type GuestSessionResponse = { guest_id: string; username: string; created: boolean }
+type PublishCredentials = RelayCredentials & {
+  stream_id: string
+  title: string
+  path: string
+  heartbeat_interval_seconds: number
+}
 let publisher: { close(): void } | null = null
 let starting = false
-let publishedPath: string | null = null
+let guestSessionReady = false
+let activeStreamId: string | null = null
+let heartbeatTimer = 0
+let heartbeatPending = false
+let pendingCreateRequestId: string | null = null
+let guestUsername = ''
 let toastTimeout = 0
 let webcamStream: MediaStream | null = null
 let webcamLoading = false
 let shareSession: ScreenShareSession | null = null
 let overlayPosition: OverlayPosition = { x: 0.735, y: 0.84, width: 0.24 }
+// ADMIN CHANGE START: custom sync comparison state.
+let customSyncEnabled = true
+let activeSyncControl: ReturnType<typeof synchronizeVideoToAudio> | null = null
+// ADMIN CHANGE END
 
 function releaseWebcam() {
   webcamStream?.getTracks().forEach(track => track.stop())
   webcamStream = null
 }
 
-async function fetchRelayCredentials(operation: 'publish' | 'subscribe'): Promise<RelayCredentials> {
-  const response = await fetch(`/api/relay/${operation}`, { cache: 'no-store' })
-  if (!response.ok) throw new Error(`Could not load ${operation} credentials (${response.status})`)
-  return response.json() as Promise<RelayCredentials>
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+  })
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`
+    try {
+      const body = await response.json() as { error?: string }
+      if (body.error) message = body.error
+    } catch { /* Keep the status message when the response has no JSON body. */ }
+    throw new Error(message)
+  }
+  return response.json() as Promise<T>
 }
 
 function relayUrl(credentials: RelayCredentials) {
   return `${credentials.relay_url.replace(/\/$/, '')}/${credentials.token}`
 }
 
-function displayTitle(path: string) {
-  const slug = path.slice('live/'.length).replace(/-[a-f0-9]{8}(?:\.hang)?$/i, '')
-  return slug.split('-').filter(Boolean).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(' ') || 'Live stream'
+function showUsername(username: string) {
+  guestUsername = username
+  usernameLabel.textContent = username
+  usernameAvatar.textContent = username.slice(0, 1).toUpperCase()
 }
+
+openProfileButton.addEventListener('click', () => {
+  if (!guestSessionReady) {
+    showToast('The guest session is still loading. Please try again.')
+    return
+  }
+  usernameInput.value = guestUsername
+  usernameError.hidden = true
+  profileDialog.showModal()
+  usernameInput.focus()
+})
+
+document.querySelector<HTMLButtonElement>('#close-profile')!.addEventListener('click', () => profileDialog.close())
+document.querySelector<HTMLButtonElement>('#cancel-profile')!.addEventListener('click', () => profileDialog.close())
+saveUsernameButton.addEventListener('click', async () => {
+  usernameError.hidden = true
+  if (!usernameInput.reportValidity()) return
+  saveUsernameButton.disabled = true
+  try {
+    const result = await apiRequest<{ username: string }>('/api/guest/username', {
+      method: 'PATCH',
+      body: JSON.stringify({ username: usernameInput.value.trim() }),
+    })
+    showUsername(result.username)
+    profileDialog.close()
+    void refreshStreams().catch(error => console.error('Could not refresh live stream names', error))
+    showToast('Username updated.')
+  } catch (error) {
+    usernameError.textContent = error instanceof Error ? error.message : 'Could not update username.'
+    usernameError.hidden = false
+  } finally {
+    saveUsernameButton.disabled = false
+  }
+})
 
 function makeStreamCard(stream: StreamInfo) {
   const card = document.createElement('button')
   card.className = 'stream-card'
   card.type = 'button'
-  card.dataset.path = stream.path
+  card.dataset.streamId = stream.stream_id
+  const avatar = document.createElement('span')
+  avatar.className = 'creator-avatar'
+  avatar.textContent = stream.username.slice(0, 1).toUpperCase()
+  const copy = document.createElement('span')
+  copy.className = 'card-copy'
   const title = document.createElement('h3')
   title.className = 'stream-card-title'
   title.textContent = stream.title
-  card.append(title)
+  const owner = document.createElement('p')
+  owner.className = 'stream-card-owner'
+  owner.textContent = `by ${stream.username}`
+  copy.append(title, owner)
+  card.append(avatar, copy)
   card.addEventListener('click', () => {
-    location.hash = `watch/${encodeURIComponent(stream.path)}`
+    location.hash = `watch/${encodeURIComponent(stream.stream_id)}`
   })
   return card
 }
 
-function watchPath() {
+function watchStreamId() {
   const prefix = '#watch/'
   if (!location.hash.startsWith(prefix)) return undefined
   try {
@@ -154,57 +249,100 @@ function watchPath() {
   }
 }
 
-function renderWatchPage() {
-  const path = watchPath()
-  if (!path) {
+async function renderWatchPage() {
+  const streamId = watchStreamId()
+  if (!streamId) {
     watchPage.hidden = true
     watchHost.replaceChildren()
-    delete watchHost.dataset.path
+    activeSyncControl = null
+    delete watchHost.dataset.streamId
     return
   }
 
-  const stream = streams.get(path) ?? { path, title: displayTitle(path) }
-  watchTitle.textContent = stream.title
+  const stream = streams.get(streamId)
+  watchTitle.textContent = stream?.title ?? 'Live stream'
+  watchCreator.textContent = stream ? `Live creator · ${stream.username}` : 'Live creator'
   watchPage.hidden = false
-  if (!subscriberUrl) return
-  if (watchHost.dataset.path === path) return
+  if (watchHost.dataset.streamId === streamId && watchHost.childNodes.length > 0) return
+  watchHost.replaceChildren()
+  watchHost.dataset.streamId = streamId
+  if (!stream) return
+  watchHost.textContent = 'Connecting to stream…'
 
-  const player = document.createElement('moq-watch') as MoqWatch
-  const playerUi = document.createElement('moq-watch-ui')
-  synchronizeVideoToAudio(player)
-  player.setAttribute('url', subscriberUrl)
-  player.setAttribute('name', path)
-  player.setAttribute('muted', '')
-  player.setAttribute('delay', '750ms')
-  player.setAttribute('buffer', '750ms')
-  const canvas = document.createElement('canvas')
-  player.append(canvas)
-  playerUi.append(player)
-  // Keep audio delivery active while this page is open. Mute can then stop
-  // playback without racing an unsubscribe against the next subscribe.
-  player.signals.run(effect => {
-    const broadcast = effect.get(player.broadcast.out.active) as Moq.Broadcast.Consumer | undefined
-    const track = effect.get(player.audio.source.out.track) as string | undefined
-    if (!broadcast || !track) return
-    const subscription = broadcast.track(track).subscribe()
-    effect.cleanup(() => subscription.close())
-  })
-  watchHost.replaceChildren(playerUi)
-  watchHost.dataset.path = path
+  try {
+    const credentials = await apiRequest<RelayCredentials>(`/api/streams/${encodeURIComponent(streamId)}/subscribe`)
+    if (watchStreamId() !== streamId) return
+    const player = document.createElement('moq-watch') as MoqWatch
+    const playerUi = document.createElement('moq-watch-ui')
+    // ADMIN CHANGE: custom sync can be toggled at runtime; off restores moq-watch's normal wait.
+    activeSyncControl = synchronizeVideoToAudio(player, customSyncEnabled)
+    player.setAttribute('url', relayUrl(credentials))
+    player.setAttribute('name', stream.path)
+    player.setAttribute('muted', '')
+    player.setAttribute('delay', '750ms')
+    player.setAttribute('buffer', '750ms')
+    const canvas = document.createElement('canvas')
+    player.append(canvas)
+    playerUi.append(player)
+    // Keep audio delivery active while this page is open. Mute can then stop
+    // playback without racing an unsubscribe against the next subscribe.
+    player.signals.run(effect => {
+      const broadcast = effect.get(player.broadcast.out.active) as Moq.Broadcast.Consumer | undefined
+      const track = effect.get(player.audio.source.out.track) as string | undefined
+      if (!broadcast || !track) return
+      const subscription = broadcast.track(track).subscribe()
+      effect.cleanup(() => subscription.close())
+    })
+    watchHost.replaceChildren(playerUi)
+  } catch (error) {
+    if (watchStreamId() === streamId) {
+      const retry = document.createElement('button')
+      retry.type = 'button'
+      retry.className = 'empty-action'
+      retry.textContent = 'Retry connection'
+      retry.addEventListener('click', () => {
+        delete watchHost.dataset.streamId
+        void renderWatchPage()
+      })
+      watchHost.replaceChildren(retry)
+      showToast(error instanceof Error ? error.message : 'Could not join this stream.')
+    }
+  }
 }
+
+// ADMIN CHANGE START: client toggle for custom A/V sync comparison.
+function updateAdminSyncToggle() {
+  adminSyncToggle.setAttribute('aria-pressed', String(customSyncEnabled))
+  adminSyncToggle.textContent = `ADMIN · Custom sync ${customSyncEnabled ? 'ON' : 'OFF'}`
+  adminSyncToggle.classList.toggle('is-off', !customSyncEnabled)
+}
+
+adminSyncToggle.addEventListener('click', () => {
+  customSyncEnabled = !customSyncEnabled
+  activeSyncControl?.setEnabled(customSyncEnabled)
+  updateAdminSyncToggle()
+})
+updateAdminSyncToggle()
+// ADMIN CHANGE END
 
 function renderStreams() {
   const query = searchInput.value.trim().toLowerCase()
   const visibleStreams = [...streams.values()].filter((stream) => stream.title.toLowerCase().includes(query))
-  const visiblePaths = new Set(visibleStreams.map((stream) => stream.path))
+  const visibleStreamIds = new Set(visibleStreams.map((stream) => stream.stream_id))
 
   for (const child of [...streamGrid.children]) {
     const card = child as HTMLElement
-    if (!streams.has(card.dataset.path ?? '')) card.remove()
-    else card.hidden = !visiblePaths.has(card.dataset.path ?? '')
+    if (!streams.has(card.dataset.streamId ?? '')) card.remove()
+    else card.hidden = !visibleStreamIds.has(card.dataset.streamId ?? '')
   }
   for (const stream of visibleStreams) {
-    if (!streamGrid.querySelector(`[data-path="${CSS.escape(stream.path)}"]`)) streamGrid.append(makeStreamCard(stream))
+    let card = streamGrid.querySelector<HTMLButtonElement>(`[data-stream-id="${CSS.escape(stream.stream_id)}"]`)
+    if (!card) {
+      card = makeStreamCard(stream)
+      streamGrid.append(card)
+    }
+    card.querySelector('.stream-card-title')!.textContent = stream.title
+    card.querySelector('.stream-card-owner')!.textContent = `by ${stream.username}`
   }
 
   streamCount.textContent = query
@@ -214,30 +352,14 @@ function renderStreams() {
   document.querySelector('#empty-title')!.textContent = streams.size === 0 ? 'No live streams yet' : 'No streams match your search'
   document.querySelector('#empty-copy')!.textContent = streams.size === 0 ? 'Start a broadcast and it will appear here.' : 'Try another search.'
   document.querySelector<HTMLButtonElement>('#empty-go-live')!.hidden = streams.size > 0
-  renderWatchPage()
+  void renderWatchPage()
 }
 
-function startDiscovery() {
-  const connection = new Moq.Connection({ url: new URL(subscriberUrl), discovery: true })
-  const announcements = connection.announced()
-  void (async () => {
-    try {
-      for await (const update of announcements) {
-        const path = String(update.prefix)
-        if (!path.startsWith('live/') || path === 'live/') continue
-        if (update.kind === 'retracted') streams.delete(path)
-        else streams.set(path, { path, title: displayTitle(path) })
-        renderStreams()
-      }
-    } catch (error) {
-      console.error('Live stream discovery stopped', error)
-      showToast('Could not load live streams. Check the relay connection.')
-    }
-  })()
-}
-
-function slugify(value: string) {
-  return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'stream'
+async function refreshStreams() {
+  const liveStreams = await apiRequest<StreamInfo[]>('/api/streams')
+  streams.clear()
+  for (const stream of liveStreams) streams.set(stream.stream_id, stream)
+  renderStreams()
 }
 
 function previewContentRect() {
@@ -331,22 +453,51 @@ function leaveBroadcastPage() {
   browsePage.hidden = false
 }
 
-function stopBroadcast() {
+async function stopBroadcast() {
+  const streamId = activeStreamId
   publisher?.close()
   publisher = null
+  activeStreamId = null
+  window.clearInterval(heartbeatTimer)
+  heartbeatTimer = 0
   clearScreenPreview()
   releaseWebcam()
   webcamCheckbox.checked = false
   webcamCheckbox.disabled = false
   studioSetup.hidden = false
   publisherPanel.hidden = true
-  if (publishedPath) streams.delete(publishedPath)
-  publishedPath = null
   document.querySelector<HTMLDivElement>('#live-dock')!.hidden = true
   broadcastPage.hidden = true
   browsePage.hidden = false
   renderStreams()
-  showToast('Broadcast stopped.')
+  if (streamId) {
+    try {
+      await apiRequest(`/api/streams/${encodeURIComponent(streamId)}`, { method: 'DELETE' })
+      await refreshStreams()
+      showToast('Broadcast stopped.')
+    } catch (error) {
+      showToast(error instanceof Error ? `Broadcast stopped. Server cleanup will retry: ${error.message}` : 'Broadcast stopped. Server cleanup will retry.')
+    }
+  } else {
+    showToast('Broadcast stopped.')
+  }
+}
+
+let heartbeatWarningShown = false
+async function sendHeartbeat(streamId: string) {
+  if (heartbeatPending || activeStreamId !== streamId) return
+  heartbeatPending = true
+  try {
+    await apiRequest(`/api/streams/${encodeURIComponent(streamId)}/heartbeat`, { method: 'POST' })
+    heartbeatWarningShown = false
+  } catch (error) {
+    if (!heartbeatWarningShown) {
+      showToast(error instanceof Error ? `Could not renew the live stream: ${error.message}` : 'Could not renew the live stream.')
+      heartbeatWarningShown = true
+    }
+  } finally {
+    heartbeatPending = false
+  }
 }
 
 document.querySelectorAll<HTMLButtonElement>('#open-live, #empty-go-live').forEach((button) => button.addEventListener('click', openBroadcastPage))
@@ -390,7 +541,7 @@ chooseScreenButton.addEventListener('click', async () => {
     const camera = webcamCheckbox.checked ? webcamStream ?? undefined : undefined
     webcamCheckbox.disabled = true
     const session = await prepareScreenShare(camera, () => {
-      if (publisher) stopBroadcast()
+      if (publisher) void stopBroadcast()
       else {
         clearScreenPreview()
         releaseWebcam()
@@ -427,6 +578,7 @@ chooseScreenButton.addEventListener('click', async () => {
   } catch (error) {
     chooseScreenButton.disabled = false
     webcamCheckbox.disabled = false
+    clearScreenPreview()
     captureError.textContent = error instanceof Error ? error.message : 'Screen sharing failed.'
     captureError.hidden = false
   }
@@ -434,15 +586,15 @@ chooseScreenButton.addEventListener('click', async () => {
 
 document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener('click', async () => {
   if (publisher || starting) return
+  if (!guestSessionReady) {
+    showToast('The guest session is still loading. Please try again.')
+    return
+  }
   if (!shareSession) {
     showToast('Choose a screen and preview it before going live.')
     return
   }
   const session = shareSession
-  if (!relayCredentialsReady) {
-    showToast('Relay credentials are still loading. Please try again.')
-    return
-  }
   const title = titleInput.value.trim()
   if (!title) {
     titleInput.focus()
@@ -453,18 +605,35 @@ document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener(
   captureError.textContent = ''
   starting = true
   startBroadcastButton.disabled = true
-  const path = `live/${slugify(title)}-${crypto.randomUUID().slice(0, 8)}.hang`
+  let createdStreamId: string | undefined
   try {
-    await session.publish(publishUrl, path)
+    pendingCreateRequestId ??= crypto.randomUUID()
+    const credentials = await apiRequest<PublishCredentials>('/api/streams', {
+      method: 'POST',
+      body: JSON.stringify({ title, request_id: pendingCreateRequestId }),
+    })
+    pendingCreateRequestId = null
+    createdStreamId = credentials.stream_id
+    await session.publish(relayUrl(credentials), credentials.path)
+    await apiRequest(`/api/streams/${encodeURIComponent(credentials.stream_id)}/start`, { method: 'POST' })
     publisher = session
-    publishedPath = path
+    activeStreamId = credentials.stream_id
+    heartbeatWarningShown = false
+    heartbeatTimer = window.setInterval(() => void sendHeartbeat(credentials.stream_id), credentials.heartbeat_interval_seconds * 1000)
     studioSetup.hidden = true
     publisherPanel.hidden = false
     document.querySelector<HTMLSpanElement>('#publisher-title')!.textContent = title
     document.querySelector<HTMLSpanElement>('#dock-title')!.textContent = title
     document.querySelector<HTMLDivElement>('#live-dock')!.hidden = false
+    void refreshStreams().catch(error => console.error('Could not refresh live streams', error))
     showToast(webcamCheckbox.checked ? 'You’re live with your screen and webcam.' : 'You’re live.')
   } catch (error) {
+    session.close()
+    clearScreenPreview()
+    if (createdStreamId) {
+      void apiRequest(`/api/streams/${encodeURIComponent(createdStreamId)}`, { method: 'DELETE' })
+        .catch(cleanupError => console.error('Could not clean up failed stream start', cleanupError))
+    }
     captureError.textContent = error instanceof Error ? error.message : 'Screen sharing failed.'
     captureError.hidden = false
     showToast(captureError.textContent)
@@ -472,6 +641,15 @@ document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener(
     starting = false
     startBroadcastButton.disabled = !shareSession
   }
+})
+
+window.addEventListener('pagehide', () => {
+  if (!activeStreamId) return
+  void fetch(`/api/streams/${encodeURIComponent(activeStreamId)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    keepalive: true,
+  })
 })
 
 function showToast(message: string) {
@@ -483,22 +661,22 @@ function showToast(message: string) {
 
 searchInput.value = ''
 renderStreams()
-window.addEventListener('hashchange', renderWatchPage)
-renderWatchPage()
+window.addEventListener('hashchange', () => void renderWatchPage())
 void (async () => {
   try {
-    const [publishCredentials, subscribeCredentials] = await Promise.all([
-      fetchRelayCredentials('publish'),
-      fetchRelayCredentials('subscribe'),
-    ])
-    publishUrl = relayUrl(publishCredentials)
-    subscriberUrl = relayUrl(subscribeCredentials)
-    relayCredentialsReady = true
-    startDiscovery()
-    renderWatchPage()
+    const session = await apiRequest<GuestSessionResponse>('/api/guest/session', { method: 'POST' })
+    showUsername(session.username)
+    guestSessionReady = true
+    await refreshStreams()
+    window.setInterval(() => {
+      void refreshStreams().catch(error => {
+        console.error('Could not refresh live streams', error)
+        streamCount.textContent = 'Could not refresh streams'
+      })
+    }, 15_000)
   } catch (error) {
-    console.error('Could not load relay credentials', error)
-    streamCount.textContent = 'Relay unavailable'
-    showToast('Could not connect to the relay. Check the server configuration.')
+    console.error('Could not initialize the guest session or load streams', error)
+    streamCount.textContent = 'Backend unavailable'
+    showToast(error instanceof Error ? error.message : 'Could not connect to the stream server.')
   }
 })()
