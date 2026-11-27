@@ -181,8 +181,34 @@ button { color: inherit; }
 @media (max-width: 600px) { .watch-heading { margin-top: 25px; } .watch-heading h1 { font-size: 20px; } .watch-player { margin-top: 4px; } }
 
 /* Stream cards open a dedicated player page. */
-.stream-card { min-height: 68px; padding: 0 16px; border: 1px solid var(--border); color: inherit; font-family: inherit; }
+.stream-card {
+  min-height: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #171814;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+.stream-card-media { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #343a23, #11120f 72%); }
+.stream-thumbnail, .stream-thumbnail-fallback { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.stream-thumbnail { object-fit: cover; background: #11120f; }
+.stream-thumbnail-fallback { background: radial-gradient(ellipse at 50% 45%, #343a23, #11120f 72%); }
+.stream-card-live { position: absolute; top: 10px; left: 10px; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border-radius: 4px; background: #d24b40; color: white; font: 8px var(--mono); letter-spacing: .08em; }
+.stream-card-live i { width: 5px; height: 5px; border-radius: 50%; background: white; }
+.stream-card-details { display: flex; align-items: flex-start; gap: 10px; padding: 12px; }
+.stream-card-details .creator-avatar { width: 36px; height: 36px; flex: 0 0 36px; }
+.stream-card-details .card-copy { min-width: 0; padding-top: 1px; }
+.stream-card-details .stream-card-title { display: -webkit-box; overflow: hidden; margin: 0 0 5px; color: #f0efe9; font-size: 13px; font-weight: 600; line-height: 1.4; text-overflow: ellipsis; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.stream-card-details .stream-card-owner { overflow: hidden; margin: 0; color: #92948a; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .stream-card:hover { transform: translateY(-2px); border-color: #69724e; }
+.stream-card:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 .watch-page { position: fixed; inset: 0; z-index: 8; width: 100%; max-width: none; margin: 0; padding: 20px clamp(16px, 4vw, 64px) 24px; overflow: auto; background: #0c0d0b; }
 .watch-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .watch-heading { max-width: 1280px; margin: 20px auto 14px; }

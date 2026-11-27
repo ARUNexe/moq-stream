@@ -86,7 +86,7 @@ app.innerHTML = `
   <div class="toast" id="toast" role="status"></div>
 `
 
-type StreamInfo = { stream_id: string; path: string; title: string; username: string }
+type StreamInfo = { stream_id: string; path: string; title: string; username: string; thumbnail_updated_at: string | null }
 const streams = new Map<string, StreamInfo>()
 const streamGrid = document.querySelector<HTMLDivElement>('#stream-grid')!
 const browsePage = document.querySelector<HTMLElement>('#streams')!
@@ -136,6 +136,8 @@ let guestSessionReady = false
 let activeStreamId: string | null = null
 let heartbeatTimer = 0
 let heartbeatPending = false
+let thumbnailTimer = 0
+let thumbnailPending = false
 let pendingCreateRequestId: string | null = null
 let guestUsername = ''
 let toastTimeout = 0
@@ -220,6 +222,27 @@ function makeStreamCard(stream: StreamInfo) {
   card.className = 'stream-card'
   card.type = 'button'
   card.dataset.streamId = stream.stream_id
+  const media = document.createElement('span')
+  media.className = 'stream-card-media'
+  const thumbnail = document.createElement('img')
+  thumbnail.className = 'stream-thumbnail'
+  thumbnail.alt = ''
+  thumbnail.hidden = true
+  const thumbnailFallback = document.createElement('span')
+  thumbnailFallback.className = 'stream-thumbnail-fallback'
+  thumbnailFallback.setAttribute('aria-hidden', 'true')
+  thumbnail.addEventListener('error', () => {
+    thumbnail.hidden = true
+    thumbnailFallback.hidden = false
+  })
+  const liveBadge = document.createElement('span')
+  liveBadge.className = 'stream-card-live'
+  const liveDot = document.createElement('i')
+  liveDot.setAttribute('aria-hidden', 'true')
+  liveBadge.append(liveDot, document.createTextNode('LIVE'))
+  media.append(thumbnailFallback, thumbnail, liveBadge)
+  const details = document.createElement('span')
+  details.className = 'stream-card-details'
   const avatar = document.createElement('span')
   avatar.className = 'creator-avatar'
   avatar.textContent = stream.username.slice(0, 1).toUpperCase()
@@ -232,7 +255,8 @@ function makeStreamCard(stream: StreamInfo) {
   owner.className = 'stream-card-owner'
   owner.textContent = `by ${stream.username}`
   copy.append(title, owner)
-  card.append(avatar, copy)
+  details.append(avatar, copy)
+  card.append(media, details)
   card.addEventListener('click', () => {
     location.hash = `watch/${encodeURIComponent(stream.stream_id)}`
   })
@@ -343,6 +367,22 @@ function renderStreams() {
     }
     card.querySelector('.stream-card-title')!.textContent = stream.title
     card.querySelector('.stream-card-owner')!.textContent = `by ${stream.username}`
+    const thumbnail = card.querySelector<HTMLImageElement>('.stream-thumbnail')!
+    const fallback = card.querySelector<HTMLElement>('.stream-thumbnail-fallback')!
+    if (stream.thumbnail_updated_at) {
+      const imageUrl = `/api/streams/${encodeURIComponent(stream.stream_id)}/thumbnail?v=${encodeURIComponent(stream.thumbnail_updated_at)}`
+      if (thumbnail.dataset.src !== imageUrl) {
+        thumbnail.dataset.src = imageUrl
+        thumbnail.hidden = false
+        fallback.hidden = true
+        thumbnail.src = imageUrl
+      }
+    } else {
+      thumbnail.removeAttribute('src')
+      delete thumbnail.dataset.src
+      thumbnail.hidden = true
+      fallback.hidden = false
+    }
   }
 
   streamCount.textContent = query
@@ -460,6 +500,8 @@ async function stopBroadcast() {
   activeStreamId = null
   window.clearInterval(heartbeatTimer)
   heartbeatTimer = 0
+  window.clearInterval(thumbnailTimer)
+  thumbnailTimer = 0
   clearScreenPreview()
   releaseWebcam()
   webcamCheckbox.checked = false
@@ -480,6 +522,42 @@ async function stopBroadcast() {
     }
   } else {
     showToast('Broadcast stopped.')
+  }
+}
+
+async function uploadStreamThumbnail(streamId: string) {
+  if (thumbnailPending || activeStreamId !== streamId || !previewVideo.videoWidth || !previewVideo.videoHeight) return
+  thumbnailPending = true
+  try {
+    let width = Math.min(960, previewVideo.videoWidth)
+    let image: Blob
+    do {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = Math.round(width * previewVideo.videoHeight / previewVideo.videoWidth)
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Could not capture a stream thumbnail.')
+      context.drawImage(previewVideo, 0, 0, canvas.width, canvas.height)
+      image = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not encode a stream thumbnail.')), 'image/jpeg', 0.68)
+      })
+      if (image.size > 512 * 1024) width = Math.round(width * 0.8)
+    } while (image.size > 512 * 1024 && width >= 320)
+    if (image.size > 512 * 1024) throw new Error('Could not compress the stream thumbnail enough.')
+    if (activeStreamId !== streamId) return
+    const response = await fetch(`/api/streams/${encodeURIComponent(streamId)}/thumbnail`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: image,
+    })
+    if (!response.ok) throw new Error(`Thumbnail upload failed (${response.status}).`)
+    void refreshStreams().catch(error => console.error('Could not refresh stream thumbnails', error))
+  } catch (error) {
+    console.error('Could not upload stream thumbnail', error)
+  } finally {
+    thumbnailPending = false
   }
 }
 
@@ -620,6 +698,8 @@ document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener(
     activeStreamId = credentials.stream_id
     heartbeatWarningShown = false
     heartbeatTimer = window.setInterval(() => void sendHeartbeat(credentials.stream_id), credentials.heartbeat_interval_seconds * 1000)
+    void uploadStreamThumbnail(credentials.stream_id)
+    thumbnailTimer = window.setInterval(() => void uploadStreamThumbnail(credentials.stream_id), 120_000)
     studioSetup.hidden = true
     publisherPanel.hidden = false
     document.querySelector<HTMLSpanElement>('#publisher-title')!.textContent = title
@@ -644,6 +724,8 @@ document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener(
 })
 
 window.addEventListener('pagehide', () => {
+  window.clearInterval(thumbnailTimer)
+  thumbnailTimer = 0
   if (!activeStreamId) return
   void fetch(`/api/streams/${encodeURIComponent(activeStreamId)}`, {
     method: 'DELETE',

@@ -26,6 +26,8 @@ CREATE TABLE streams (
     title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80),
     path TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL CHECK (status IN ('provisioning', 'ready', 'live', 'ending', 'ended', 'failed')),
+    thumbnail BYTEA,
+    thumbnail_updated_at TIMESTAMPTZ,
     publisher_lease_expires_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
