@@ -1,6 +1,6 @@
 ﻿import '@moq/watch/element'
 import '@moq/watch/ui'
-import * as Moq from '@moq/net'
+// import * as Moq from '@moq/net'
 import { prepareScreenShare, type OverlayPosition, type ScreenShareSession } from './screen-broadcast'
 import { synchronizeVideoToAudio } from './audio-video-sync'
 import type MoqWatch from '@moq/watch/element'
