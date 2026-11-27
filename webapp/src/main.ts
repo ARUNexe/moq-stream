@@ -1,6 +1,5 @@
 ﻿import '@moq/watch/element'
 import '@moq/watch/ui'
-import * as Moq from '@moq/net'
 import { prepareScreenShare, type OverlayPosition, type ScreenShareSession } from './screen-broadcast'
 import { synchronizeVideoToAudio } from './audio-video-sync'
 import type MoqWatch from '@moq/watch/element'
@@ -308,15 +307,6 @@ async function renderWatchPage() {
     const canvas = document.createElement('canvas')
     player.append(canvas)
     playerUi.append(player)
-    // Keep audio delivery active while this page is open. Mute can then stop
-    // playback without racing an unsubscribe against the next subscribe.
-    player.signals.run(effect => {
-      const broadcast = effect.get(player.broadcast.out.active) as Moq.Broadcast.Consumer | undefined
-      const track = effect.get(player.audio.source.out.track) as string | undefined
-      if (!broadcast || !track) return
-      const subscription = broadcast.track(track).subscribe()
-      effect.cleanup(() => subscription.close())
-    })
     watchHost.replaceChildren(playerUi)
   } catch (error) {
     if (watchStreamId() === streamId) {
