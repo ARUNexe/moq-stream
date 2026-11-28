@@ -188,12 +188,7 @@ button { color: inherit; }
 .watch-player canvas { display: block; width: 100%; height: 100%; }
 .watch-player canvas { object-fit: contain; }
 .watch-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; color: var(--muted); font-size: 11px; }
-/* ADMIN CHANGE START: temporary sync comparison control. */
-.admin-sync-toggle { padding: 6px 9px; border: 1px solid #586143; border-radius: 5px; background: #23281b; color: var(--lime); font: 9px var(--mono); letter-spacing: .04em; cursor: pointer; }
-.admin-sync-toggle.is-off { border-color: #414239; background: #1b1c18; color: #a6a89c; }
-.admin-sync-toggle:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
-/* ADMIN CHANGE END */
-@media (max-width: 600px) { .watch-heading { margin-top: 25px; } .watch-heading h1 { font-size: 20px; } .watch-player { margin-top: 4px; } }
+@media (max-width: 600px) { .watch-heading { margin-top: 25px; } .watch-heading h1 { font-size: 20px; } .watch-player { margin-top: 4px; } .watch-footer { align-items: flex-start; flex-wrap: wrap; gap: 8px; } .watch-footer > span { flex: 1 0 100%; } }
 
 /* Stream cards open a dedicated player page. */
 .stream-card {
