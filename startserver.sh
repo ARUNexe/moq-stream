@@ -27,4 +27,5 @@ cargo build --release --locked -j 1
 
 # Start server
 echo "Starting server..."
-exec ./target/release/backend
+./target/release/backend &
+echo "Backend started in the background (PID $!)."

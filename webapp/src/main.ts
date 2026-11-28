@@ -1,8 +1,6 @@
 ﻿import '@moq/watch/element'
 import '@moq/watch/ui'
-// import * as Moq from '@moq/net'
 import { prepareScreenShare, type OverlayPosition, type ScreenShareSession } from './screen-broadcast'
-import { synchronizeVideoToAudio } from './audio-video-sync'
 import type MoqWatch from '@moq/watch/element'
 import './style.css'
 
@@ -35,9 +33,6 @@ app.innerHTML = `
     <div class="watch-heading"><div><p class="eyebrow">NOW WATCHING</p><h1 id="watch-title"></h1></div><span class="watch-live"><i></i> LIVE</span></div>
     <div class="watch-player" id="watch-player"></div>
     <div class="watch-footer"><span id="watch-creator">Live creator</span>
-      <!-- ADMIN CHANGE START: temporary client control for comparing custom and built-in sync. -->
-      <button class="admin-sync-toggle" id="admin-sync-toggle" type="button" aria-pressed="true">ADMIN · Custom sync ON</button>
-      <!-- ADMIN CHANGE END -->
     </div>
   </section>
 
@@ -119,8 +114,6 @@ const usernameError = document.querySelector<HTMLParagraphElement>('#username-er
 const usernameLabel = document.querySelector<HTMLSpanElement>('#username-label')!
 const usernameAvatar = document.querySelector<HTMLSpanElement>('#username-avatar')!
 const saveUsernameButton = document.querySelector<HTMLButtonElement>('#save-username')!
-// ADMIN CHANGE: remove this state and the marked control to remove the sync comparison toggle.
-const adminSyncToggle = document.querySelector<HTMLButtonElement>('#admin-sync-toggle')!
 
 type RelayCredentials = { relay_url: string; token: string }
 type GuestSessionResponse = { guest_id: string; username: string; created: boolean }
@@ -145,10 +138,6 @@ let webcamStream: MediaStream | null = null
 let webcamLoading = false
 let shareSession: ScreenShareSession | null = null
 let overlayPosition: OverlayPosition = { x: 0.735, y: 0.84, width: 0.24 }
-// ADMIN CHANGE START: custom sync comparison state.
-let customSyncEnabled = true
-let activeSyncControl: ReturnType<typeof synchronizeVideoToAudio> | null = null
-// ADMIN CHANGE END
 
 function releaseWebcam() {
   webcamStream?.getTracks().forEach(track => track.stop())
@@ -278,7 +267,6 @@ async function renderWatchPage() {
   if (!streamId) {
     watchPage.hidden = true
     watchHost.replaceChildren()
-    activeSyncControl = null
     delete watchHost.dataset.streamId
     return
   }
@@ -298,24 +286,25 @@ async function renderWatchPage() {
     if (watchStreamId() !== streamId) return
     const player = document.createElement('moq-watch') as MoqWatch
     const playerUi = document.createElement('moq-watch-ui')
-    // ADMIN CHANGE: custom sync can be toggled at runtime; off restores moq-watch's normal wait.
-    activeSyncControl = synchronizeVideoToAudio(player, customSyncEnabled)
     player.setAttribute('url', relayUrl(credentials))
     player.setAttribute('name', stream.path)
     player.setAttribute('muted', '')
     player.setAttribute('delay', '750ms')
-    player.setAttribute('buffer', '750ms')
+    player.setAttribute('buffer', '0ms')
+    player.setAttribute('visible', 'always')
     const canvas = document.createElement('canvas')
     player.append(canvas)
     playerUi.append(player)
-    // Keep audio delivery active while the viewer changes mute state.
-    // player.signals.run(effect => {
-    //   const broadcast = effect.get(player.broadcast.out.active) as Moq.Broadcast.Consumer | undefined
-    //   const track = effect.get(player.audio.source.out.track) as string | undefined
-    //   if (!broadcast || !track) return
-    //   const subscription = broadcast.track(track).subscribe()
-    //   effect.cleanup(() => subscription.close())
-    // })
+    // The live subscription restarts when sound returns. Discard queued audio
+    // and re-anchor the clock before playing from the new live position.
+    let soundWasOff = true
+    player.signals.run(effect => {
+      const paused = effect.get(player.controls.paused)
+      const muted = effect.get(player.controls.muted)
+      const soundIsOff = paused || muted
+      if (soundWasOff && !soundIsOff) player.reset()
+      soundWasOff = soundIsOff
+    })
     watchHost.replaceChildren(playerUi)
   } catch (error) {
     if (watchStreamId() === streamId) {
@@ -333,20 +322,6 @@ async function renderWatchPage() {
   }
 }
 
-// ADMIN CHANGE START: client toggle for custom A/V sync comparison.
-function updateAdminSyncToggle() {
-  adminSyncToggle.setAttribute('aria-pressed', String(customSyncEnabled))
-  adminSyncToggle.textContent = `ADMIN · Custom sync ${customSyncEnabled ? 'ON' : 'OFF'}`
-  adminSyncToggle.classList.toggle('is-off', !customSyncEnabled)
-}
-
-adminSyncToggle.addEventListener('click', () => {
-  customSyncEnabled = !customSyncEnabled
-  activeSyncControl?.setEnabled(customSyncEnabled)
-  updateAdminSyncToggle()
-})
-updateAdminSyncToggle()
-// ADMIN CHANGE END
 
 function renderStreams() {
   const query = searchInput.value.trim().toLowerCase()

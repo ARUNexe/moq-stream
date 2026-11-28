@@ -1,4 +1,4 @@
-**Your app captures audio and video in the publisher’s browser, sends the encoded media through Cloudflare, and plays it in the viewer’s browser. The viewer now uses audio playback as the timing reference for video.**
+**Your app captures audio and video in the publisher’s browser, sends the encoded media through Cloudflare, and plays it in the viewer’s browser. The viewer uses the shared playback clock in moq-watch.**
 
 The Rust server supplies the web app and relay credentials. It does not process the audio or video.
 
@@ -34,7 +34,6 @@ flowchart TD
     Q -->|"Subscribed media tracks"| D
     D --> A
     D --> V
-    A -.->|"Audio playhead controls video timing"| V
 ```
 
 The main files divide these responsibilities as follows.
@@ -43,7 +42,6 @@ The main files divide these responsibilities as follows.
 |---|---|
 | [main.ts](../webapp/src/main.ts) | The interface, credential requests, stream discovery, publisher controls, and viewer creation. |
 | [screen-broadcast.ts](../webapp/src/screen-broadcast.ts) | Capture, encoders, broadcast creation, audio preparation, and publisher cleanup. |
-| [audio-video-sync.ts](../webapp/src/audio-video-sync.ts) | The audio playback clock calculation and video scheduling adjustment. |
 | [backend/src/main.rs](../backend/src/main.rs) | The Axum server, configuration loading, API responses, and response headers. |
 | [patch-moq-publish.mjs](../webapp/scripts/patch-moq-publish.mjs) | The targeted fix for the duplicate audio disconnect. |
 
@@ -731,7 +729,7 @@ The viewer currently sets:
 
 ```ts
 player.setAttribute('delay', '750ms')
-player.setAttribute('buffer', '750ms')
+player.setAttribute('buffer', '0ms')
 ```
 
 These settings have distinct meanings.
@@ -739,172 +737,13 @@ These settings have distinct meanings.
 | Setting | Effect |
 |---|---|
 | `delay="750ms"` | Sets the library’s playback-delay target and affects the audio buffer target. |
-| `buffer="750ms"` | Permits additional future media before the playback reference moves forward. |
+| `buffer="0ms"` | Sets the extra allowance for future media to zero. |
 
 They are not two unconditional timers that always add exactly 1.5 seconds to playback.
 
 Total latency also includes capture, encoding, network delivery, decoding, audio buffering, and output-device delay.
 
-The custom sync code now makes the actual audio playhead the reference for video when audio is active. Therefore, the library’s original video clock no longer independently decides presentation time in that state.
-
-**The previous A/V error came from separate playback timing.**
-
-Before the adjustment, the library scheduled video against its arrival-based sync clock.
-
-Audio played through its buffer and audio device.
-
-Those paths could produce different presentation delays:
-
-```text
-Video: receive → decode → schedule → display
-
-Audio: receive → decode → buffer → audio graph → output device
-```
-
-If audio accumulated more delay, the viewer saw an action before hearing its matching sound.
-
-Increasing a general buffer can sometimes hide network variation. It does not directly measure whether video is ahead of the sound that is currently playing.
-
-The fix uses the audio playhead to answer that question.
-
-**The current video scheduler follows estimated audible audio time.**
-
-`audio-video-sync.ts` replaces the `wait()` method on this player’s sync instance. It preserves the original method for states that need normal video-only timing.
-
-The helper observes two values together:
-
-```text
-The media timestamp reported by the audio buffer
-The AudioContext time when that timestamp was observed
-```
-
-The buffer reports periodically. Video may need to present between reports.
-
-The helper therefore estimates how far audio has advanced since the last report.
-
-It also subtracts the browser’s reported audio latency:
-
-```ts
-context.baseLatency + (context.outputLatency || 0)
-```
-
-The calculation is:
-
-```text
-Estimated audible media time =
-    last reported audio media timestamp
-    + elapsed AudioContext time
-    - estimated audio output delay
-```
-
-The implementation converts seconds to milliseconds:
-
-```ts
-timestamp
-  + (
-      contextTime
-      - observedContextTime
-      - latencySeconds
-    ) * 1000
-```
-
-`baseLatency` accounts for part of the audio-processing path. `outputLatency` estimates additional output-device latency.
-
-Accounting for audio output latency is necessary when coordinating Web Audio output with video presentation. The browser’s reported value can vary with the device, including external audio interfaces and wireless headphones. [Browser A/V synchronization guidance](https://web.dev/articles/audio-output-latency)
-
-The current helper does not use `getOutputTimestamp()`. It uses the audio buffer’s media timestamp, `AudioContext.currentTime`, and the latency properties shown above.
-
-**A numerical example shows why this delays video correctly.**
-
-Assume the following values:
-
-| Value | Example |
-|---|---:|
-| Last reported audio media timestamp | 10,000 ms |
-| AudioContext time at that observation | 2.000 s |
-| Current AudioContext time | 2.020 s |
-| Estimated audio latency | 0.050 s |
-
-The estimated audible position is:
-
-```text
-10,000 + (2.020 − 2.000 − 0.050) × 1000
-
-= 10,000 + (−0.030 × 1000)
-
-= 9,970 ms
-```
-
-The sound currently reaching the output is therefore estimated to correspond to media time 9,970 ms.
-
-A video frame stamped 10,000 ms is still early.
-
-The scheduler waits until the audible audio position approaches that frame’s timestamp.
-
-This prevents video from advancing simply because its decoder finished sooner.
-
-**The scheduler has explicit behavior for startup, stalls, and muted playback.**
-
-When audio is active and running, the helper checks that:
-
-```text
-An audio timestamp exists
-The timestamp is greater than zero
-The audio buffer is not stalled
-```
-
-If these conditions are not met, video waits while audio starts or refills.
-
-When audio is progressing, the frame becomes eligible when:
-
-```ts
-target <= audible + 5
-```
-
-The extra 5 ms is a scheduling tolerance.
-
-The helper checks again after approximately 10 ms when the frame is still early.
-
-Neither value guarantees exact physical presentation within that interval. Browser scheduling, display refresh, and device latency estimates still affect the final result.
-
-When the player is muted or paused, when the audio context is absent, or when the audio context is not running, the helper calls the original library scheduler.
-
-Thus, silent playback can continue without waiting for an audible audio playhead.
-
-The adjustment changes video presentation timing. It does not rewrite the encoded media timestamps or continuously alter the audio playback speed.
-
-**Mute now preserves the network subscription.**
-
-The MOQ player’s normal muted state can disable audio decoding and its associated demand.
-
-Previously, a quick transition between mute and unmute could close and reopen the audio subscription. We observed failures around that lifecycle.
-
-The app now maintains an additional audio subscription while the viewer page is open.
-
-This subscription keeps network demand active. It is separate from the player’s decision to emit sound.
-
-Consequently:
-
-```text
-Mute:
-    Sound stops.
-    The audio network subscription remains active.
-
-Unmute:
-    Sound playback resumes.
-    The relay subscription does not need a complete teardown and recreation.
-```
-
-This is an intentional tradeoff. A muted viewer can continue receiving audio data.
-
-When the viewer page closes or its player is removed, the subscription is released.
-
-The publisher’s local audio subscription and the viewer’s retained audio subscription solve different lifecycle problems:
-
-| Subscription | Purpose |
-|---|---|
-| Publisher’s local subscription | Prepare Opus metadata and keep the publisher’s audio track active. |
-| Viewer’s retained subscription | Avoid a relay unsubscribe/resubscribe race during mute changes. |
+The viewer uses the shared playback clock in moq-watch to schedule timestamped audio and video. When playback resumes with sound, the app calls player.reset() to clear the audio buffer and establish a fresh clock reference.
 
 **Stopping a broadcast releases resources in reverse order.**
 
@@ -922,7 +761,7 @@ The app also listens for the browser capture tracks’ `ended` events.
 
 Therefore, using the browser’s own **Stop sharing** control triggers the application’s shutdown path.
 
-On the viewer, removing the player closes its effects and media resources. The sync helper restores the original `wait()` method, cancels its timers, and releases any pending waits.
+Removing the viewer closes the player and its media resources.
 
 This prevents a removed player from leaving video-scheduling tasks alive.
 
@@ -988,14 +827,6 @@ The test checks that video frame counts advance, audio bytes continue arriving, 
 
 It also tests mute/unmute, stopping capture, missing-audio rejection, and cleanup errors.
 
-The timing checks compare the rendered video timestamp with the estimated audible audio position.
-
-Across the two synchronization runs, the sampled error stayed within 36 ms.
-
-That result measures browser-side timing with generated media. It does not directly measure light from a physical display or sound from a physical speaker.
-
-Your confirmation that the actual stream is now in sync supplies an additional real-use check.
-
 **The startup script rebuilds the frontend before running the backend.**
 
 When you run `startserver.ps1`, it performs these operations:
@@ -1025,4 +856,4 @@ During operation, the main runtime measurements have distinct purposes:
 | A/V timestamp difference | Whether the displayed frame is ahead of or behind estimated audible audio. |
 | Stalled state | Whether playback is waiting for enough usable media. |
 
-Continuous delivery keeps the stream alive. Correct timestamps preserve its timeline. The audio-based scheduler makes the viewer present the two media tracks together.
+Continuous delivery keeps the stream alive. Correct timestamps preserve its timeline. The shared playback clock makes the viewer present the two media tracks together.
