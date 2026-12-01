@@ -2,10 +2,15 @@
 import '@moq/watch/ui'
 import { prepareScreenShare, type OverlayPosition, type ScreenShareSession } from './screen-broadcast'
 import type MoqWatch from '@moq/watch/element'
+import { joinCatalog } from './catalog-join'
 import './style.css'
 
 
 const app = document.querySelector<HTMLDivElement>('#app')!
+const appStartupAt = performance.now()
+const markAppStartup = (stage: string) => console.info('[app startup] ' + Math.round(performance.now() - appStartupAt) + 'ms ' + stage)
+let watchRouteSeen = false
+let initialStreamListLoaded = false
 
 app.innerHTML = `
   <header class="topbar">
@@ -264,6 +269,10 @@ function watchStreamId() {
 
 async function renderWatchPage() {
   const streamId = watchStreamId()
+  if (streamId && !watchRouteSeen) {
+    watchRouteSeen = true
+    markAppStartup('watch route detected')
+  }
   if (!streamId) {
     watchPage.hidden = true
     watchHost.replaceChildren()
@@ -279,15 +288,47 @@ async function renderWatchPage() {
   watchHost.replaceChildren()
   watchHost.dataset.streamId = streamId
   if (!stream) return
+  const startupAt = performance.now()
+  const mark = (stage: string) => console.info('[watch startup] ' + Math.round(performance.now() - startupAt) + 'ms ' + stage)
   watchHost.textContent = 'Connecting to stream…'
 
   try {
     const credentials = await apiRequest<RelayCredentials>(`/api/streams/${encodeURIComponent(streamId)}/subscribe`)
     if (watchStreamId() !== streamId) return
+    mark('subscribe credentials ready')
     const player = document.createElement('moq-watch') as MoqWatch
     const playerUi = document.createElement('moq-watch-ui')
     player.setAttribute('url', relayUrl(credentials))
     player.setAttribute('name', stream.path)
+    joinCatalog(player, mark)
+    let connectionStatus = ''
+    let hasBroadcast = false
+    let hasCatalog = false
+    let hasVideoFrame = false
+    let hasRenderedFrame = false
+    player.signals.run(effect => {
+      const status = effect.get(player.connection.status)
+      if (status !== connectionStatus) {
+        connectionStatus = status
+        mark('relay ' + status)
+      }
+      if (effect.get(player.broadcast.out.active) && !hasBroadcast) {
+        hasBroadcast = true
+        mark('broadcast active')
+      }
+      if (effect.get(player.broadcast.out.catalog) && !hasCatalog) {
+        hasCatalog = true
+        mark('catalog available')
+      }
+      if (effect.get(player.video.out.frame) && !hasVideoFrame) {
+        hasVideoFrame = true
+        mark('first video frame decoded')
+      }
+      if (effect.get(player.renderer.out.frame) && !hasRenderedFrame) {
+        hasRenderedFrame = true
+        mark('first video frame rendered')
+      }
+    })
     player.setAttribute('muted', '')
     player.setAttribute('delay', '750ms')
     player.setAttribute('buffer', '0ms')
@@ -306,6 +347,7 @@ async function renderWatchPage() {
       soundWasOff = soundIsOff
     })
     watchHost.replaceChildren(playerUi)
+    mark('player attached to page')
   } catch (error) {
     if (watchStreamId() === streamId) {
       const retry = document.createElement('button')
@@ -370,7 +412,13 @@ function renderStreams() {
 }
 
 async function refreshStreams() {
+  const firstLoad = !initialStreamListLoaded
+  if (firstLoad) markAppStartup('stream list request sent')
   const liveStreams = await apiRequest<StreamInfo[]>('/api/streams')
+  if (firstLoad) {
+    initialStreamListLoaded = true
+    markAppStartup('stream list response received')
+  }
   streams.clear()
   for (const stream of liveStreams) streams.set(stream.stream_id, stream)
   renderStreams()
@@ -720,7 +768,9 @@ renderStreams()
 window.addEventListener('hashchange', () => void renderWatchPage())
 void (async () => {
   try {
+    markAppStartup('guest session request sent')
     const session = await apiRequest<GuestSessionResponse>('/api/guest/session', { method: 'POST' })
+    markAppStartup('guest session ready')
     showUsername(session.username)
     guestSessionReady = true
     await refreshStreams()

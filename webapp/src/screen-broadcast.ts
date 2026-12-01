@@ -78,6 +78,15 @@ export async function prepareScreenShare(camera: MediaStream | undefined, onEnde
           const ready = new Publish.Signals.Signal(false)
           const broadcast = new Publish.Broadcast({ origin: connection.origin, name: Moq.Path.from(name), announce: ready, display: videoCapture.out.display })
           cleanup.push(() => broadcast.close())
+          const broadcastPath = Moq.Path.from(name)
+          const onCatalogRefreshFetch = (event: Event) => {
+            const request = (event as CustomEvent<{ broadcast: string; group: number }>).detail
+            if (request?.broadcast !== broadcastPath || request.group !== 67) return
+            ;(broadcast.catalog as Publish.CatalogProducer & { refresh(): void }).refresh()
+            console.info('[moq fetch] group 67 triggered a fresh catalog snapshot for subscribers')
+          }
+          window.addEventListener('moq:fetch-catalog-refresh', onCatalogRefreshFetch)
+          cleanup.push(() => window.removeEventListener('moq:fetch-catalog-refresh', onCatalogRefreshFetch))
           const video = new Publish.Video.Encoder('video', { broadcast, capture: videoCapture, bandwidth: connection.bandwidth, config: { frameRate: 30, maxPixels: 1920 * 1080, maxBitrate: 4_000_000 } })
           cleanup.push(() => video.close())
           // Batch audio frames into 100 ms groups to reduce QUIC stream churn.
