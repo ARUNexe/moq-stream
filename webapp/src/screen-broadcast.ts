@@ -2,6 +2,87 @@ import * as Publish from '@moq/publish'
 import * as Moq from '@moq/net'
 import { createWebcamCompositor } from './webcam-compositor'
 
+// Screen capture can stop delivering frames when the pixels do not change.
+// The watch player treats a 500 ms gap as a video stall, so repeat the latest
+// image at a low rate while still passing through every new capture frame.
+function keepVideoAlive(source: Publish.Video.Source): Publish.Video.Source {
+  const processor = (globalThis as unknown as {
+    MediaStreamTrackProcessor?: new (options: { track: MediaStreamTrack }) => { readable: ReadableStream<VideoFrame> }
+  }).MediaStreamTrackProcessor
+  const track = source instanceof MediaStreamTrack ? source.clone() : undefined
+  if (track && !processor) return source
+  const input = track
+    ? new (processor!)({ track }).readable
+    : 'frames' in source ? source.frames : undefined
+  if (!input) {
+    track?.stop()
+    return source
+  }
+
+  const reader = input.getReader()
+  let controller: ReadableStreamDefaultController<VideoFrame> | undefined
+  let latest: VideoFrame | undefined
+  let lastOutputAt = 0
+  let lastTimestamp = 0
+  let lastInputAt = performance.now()
+  let inputFrameCount = 0
+  let inputGapLogged = false
+  let stopped = false
+  const emit = (frame: VideoFrame) => {
+    const now = performance.now()
+    const timestamp = Math.max(Math.round(now * 1_000), lastTimestamp + 1)
+    lastTimestamp = timestamp
+    const output = new VideoFrame(frame, { timestamp })
+    if (controller?.desiredSize && controller.desiredSize > 0) {
+      controller.enqueue(output)
+      lastOutputAt = now
+    } else output.close()
+  }
+  const timer = window.setInterval(() => {
+    const now = performance.now()
+    const inputGap = now - lastInputAt
+    if (!inputGapLogged && inputGap >= 1_000) {
+      console.info(`[video capture] no new source frames for ${Math.round(inputGap)}ms; received ${inputFrameCount} frames so far`)
+      inputGapLogged = true
+    }
+    if (latest && now - lastOutputAt >= 250) emit(latest)
+  }, 100)
+  void (async () => {
+    try {
+      while (!stopped) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (inputGapLogged) {
+          console.info(`[video capture] source frames resumed after ${Math.round(performance.now() - lastInputAt)}ms`)
+          inputGapLogged = false
+        }
+        lastInputAt = performance.now()
+        inputFrameCount++
+        latest?.close()
+        latest = value.clone()
+        emit(value)
+        value.close()
+      }
+      if (!stopped) controller?.close()
+    } catch (error) {
+      if (!stopped) controller?.error(error)
+    }
+  })()
+
+  const frames = new ReadableStream<VideoFrame>({
+    start(value) { controller = value },
+    cancel() {
+      stopped = true
+      window.clearInterval(timer)
+      latest?.close()
+      latest = undefined
+      void reader.cancel()
+      track?.stop()
+    },
+  }, { highWaterMark: 1 })
+  return { frames, frameRate: 'frameRate' in source ? source.frameRate : 30 }
+}
+
 export type OverlayPosition = { x: number; y: number; width: number }
 
 export type ScreenShareSession = {
@@ -50,9 +131,10 @@ export async function prepareScreenShare(camera: MediaStream | undefined, onEnde
     if (camera && !cameraTrack) throw new Error('The browser did not supply a webcam video track.')
     if (cameraTrack?.readyState === 'ended') throw new Error('The webcam stopped before the preview could start.')
 
-    const videoSource: Publish.Video.Source = cameraTrack
+    const rawVideoSource: Publish.Video.Source = cameraTrack
       ? (compositor = await createWebcamCompositor(screenTrack, cameraTrack)).source
       : screenTrack
+    const videoSource = keepVideoAlive(rawVideoSource)
     const previewStream = compositor?.previewStream ?? stream
     const setOverlay = (position: OverlayPosition) => {
       if (!compositor) return position
