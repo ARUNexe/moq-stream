@@ -14,6 +14,8 @@ pub struct Settings {
     pub heartbeat_interval: Duration,
     pub publisher_lease: Duration,
     pub cleanup_interval: Duration,
+    pub max_live_streams: i64,
+    pub stream_start_timeout_seconds: i64,
 }
 
 impl Settings {
@@ -49,6 +51,8 @@ impl Settings {
         let heartbeat_interval = seconds("STREAM_HEARTBEAT_INTERVAL_SECONDS", 20)?;
         let publisher_lease = seconds("PUBLISHER_LEASE_SECONDS", 90)?;
         let cleanup_interval = seconds("CLEANUP_INTERVAL_SECONDS", 15)?;
+        let max_live_streams = positive_i64("MAX_LIVE_STREAMS", 50)?;
+        let stream_start_timeout_seconds = positive_i64("STREAM_START_TIMEOUT_SECONDS", 300)?;
         if publisher_lease <= heartbeat_interval {
             return Err(
                 "PUBLISHER_LEASE_SECONDS must be greater than STREAM_HEARTBEAT_INTERVAL_SECONDS"
@@ -68,8 +72,20 @@ impl Settings {
             heartbeat_interval,
             publisher_lease,
             cleanup_interval,
+            max_live_streams,
+            stream_start_timeout_seconds,
         })
     }
+}
+
+fn positive_i64(name: &str, default: i64) -> Result<i64, String> {
+    let value = setting_or(name, &default.to_string())?
+        .parse::<i64>()
+        .map_err(|_| format!("{name} must be a positive integer"))?;
+    if value == 0 {
+        return Err(format!("{name} must be greater than zero"));
+    }
+    Ok(value)
 }
 
 fn seconds(name: &str, default: u64) -> Result<Duration, String> {

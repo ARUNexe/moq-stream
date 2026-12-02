@@ -83,6 +83,44 @@ pub(crate) async fn create_stream(
         .begin()
         .await
         .map_err(|error| ApiError::database("begin stream create", error))?;
+
+    // Reserve stream capacity across all app instances while checking and inserting.
+    sqlx::query("SELECT pg_advisory_xact_lock(724193850126)")
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| ApiError::database("lock stream capacity", error))?;
+
+    let existing = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM streams WHERE owner_guest_id = $1 AND create_key = $2",
+    )
+    .bind(owner_id)
+    .bind(request.request_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| ApiError::database("check duplicate stream create", error))?;
+    if existing.is_some() {
+        tx.rollback()
+            .await
+            .map_err(|error| ApiError::database("rollback duplicate stream", error))?;
+        return existing_publish_credentials(&state, owner_id, request.request_id).await;
+    }
+
+    let active_relays = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM relays WHERE status IN ('provisioning', 'ready', 'deleting', 'cleanup_pending')",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| ApiError::database("count active relays", error))?;
+    if active_relays >= state.settings.max_live_streams {
+        tx.rollback()
+            .await
+            .map_err(|error| ApiError::database("rollback stream at capacity", error))?;
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "The maximum number of active relays has been reached",
+        ));
+    }
+
     let inserted = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO streams (id, owner_guest_id, create_key, title, path, status) \
          VALUES ($1, $2, $3, $4, $5, 'provisioning') \

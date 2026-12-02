@@ -135,6 +135,9 @@ pub(crate) async fn cleanup_worker(state: Arc<AppState>) {
         if let Err(error) = expire_publishers(&state).await {
             eprintln!("Publisher lease cleanup failed: {error}");
         }
+        if let Err(error) = expire_unstarted_streams(&state).await {
+            eprintln!("Unstarted stream cleanup failed: {error}");
+        }
         if let Err(error) = retry_relay_cleanup(&state).await {
             eprintln!("Relay cleanup retry failed: {error}");
         }
@@ -156,6 +159,28 @@ async fn expire_publishers(state: &AppState) -> Result<(), sqlx::Error> {
     for id in ids {
         if let Err(error) = cleanup_stream(state, id).await {
             eprintln!("Could not clean up abandoned stream {id}: {error}");
+        }
+    }
+    Ok(())
+}
+
+async fn expire_unstarted_streams(state: &AppState) -> Result<(), sqlx::Error> {
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        "WITH expired AS ( \
+           SELECT id FROM streams WHERE status = 'ready' \
+             AND updated_at <= NOW() - ($1::double precision * INTERVAL '1 second') \
+           ORDER BY updated_at FOR UPDATE SKIP LOCKED LIMIT 50 \
+         ) \
+         UPDATE streams s SET status = 'ending', ended_at = COALESCE(s.ended_at, NOW()), \
+           ended_reason = 'publisher_not_started', updated_at = NOW() \
+         FROM expired WHERE s.id = expired.id RETURNING s.id",
+    )
+    .bind(state.settings.stream_start_timeout_seconds)
+    .fetch_all(&state.db)
+    .await?;
+    for id in ids {
+        if let Err(error) = cleanup_stream(state, id).await {
+            eprintln!("Could not clean up unstarted stream {id}: {error}");
         }
     }
     Ok(())
