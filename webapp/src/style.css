@@ -53,6 +53,7 @@ button { color: inherit; }
 .eyebrow { margin: 0 0 9px; color: var(--lime); font: 9px var(--mono); letter-spacing: .16em; }
 .browse-heading h1 { margin: 0; color: #f3f2ec; font: 700 32px/1.2 Manrope, sans-serif; letter-spacing: -1.2px; }
 .subheading { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.desktop-live-note { margin: -20px 0 28px; padding: 12px 14px; border: 1px solid #424538; border-radius: 6px; background: #191a17; color: #d0f36e; font-size: 12px; }
 .search-box { width: 270px; height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 1px solid #363730; border-radius: 7px; background: #171814; color: #96988d; }
 .search-box span { font-size: 21px; line-height: 1; }
 .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #eee; font-size: 12px; }

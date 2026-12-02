@@ -7,6 +7,10 @@ import './style.css'
 
 
 const app = document.querySelector<HTMLDivElement>('#app')!
+const isPhone = (() => {
+  const userAgentData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData
+  return userAgentData?.mobile ?? /iPhone|iPod|Android.*Mobile|Windows Phone|webOS|BlackBerry|Opera Mini/i.test(navigator.userAgent)
+})()
 const appStartupAt = performance.now()
 const markAppStartup = (stage: string) => console.info('[app startup] ' + Math.round(performance.now() - appStartupAt) + 'ms ' + stage)
 let watchRouteSeen = false
@@ -24,6 +28,7 @@ app.innerHTML = `
       <div><p class="eyebrow">MOQ LIVE</p><h1>Live streams</h1><p class="subheading">Find something happening right now.</p></div>
       <label class="search-box"><span aria-hidden="true">&#x2315;</span><input id="stream-search" type="search" placeholder="Search live streams" autocomplete="off" aria-label="Search live streams"></label>
     </section>
+    <p class="desktop-live-note" id="desktop-live-note" hidden>Going live is available on PC web. You can still watch streams here.</p>
 
     <section class="stream-section" aria-labelledby="streams-title">
       <div class="section-heading"><div><h2 id="streams-title">Live now</h2><span id="stream-count" class="stream-count">Connecting to server…</span></div><span class="section-live"><i></i> LIVE</span></div>
@@ -119,6 +124,14 @@ const usernameError = document.querySelector<HTMLParagraphElement>('#username-er
 const usernameLabel = document.querySelector<HTMLSpanElement>('#username-label')!
 const usernameAvatar = document.querySelector<HTMLSpanElement>('#username-avatar')!
 const saveUsernameButton = document.querySelector<HTMLButtonElement>('#save-username')!
+const desktopLiveNote = document.querySelector<HTMLParagraphElement>('#desktop-live-note')!
+const openLiveButtons = document.querySelectorAll<HTMLButtonElement>('#open-live, #empty-go-live')
+
+if (isPhone) {
+  desktopLiveNote.hidden = false
+  openLiveButtons.forEach(button => { button.hidden = true })
+  document.querySelector<HTMLParagraphElement>('#empty-copy')!.textContent = 'Going live is available on PC web.'
+}
 
 type RelayCredentials = { relay_url: string; token: string }
 type GuestSessionResponse = { guest_id: string; username: string; created: boolean }
@@ -406,8 +419,10 @@ function renderStreams() {
     : `${streams.size} ${streams.size === 1 ? 'stream' : 'streams'}`
   emptyState.hidden = visibleStreams.length > 0
   document.querySelector('#empty-title')!.textContent = streams.size === 0 ? 'No live streams yet' : 'No streams match your search'
-  document.querySelector('#empty-copy')!.textContent = streams.size === 0 ? 'Start a broadcast and it will appear here.' : 'Try another search.'
-  document.querySelector<HTMLButtonElement>('#empty-go-live')!.hidden = streams.size > 0
+  document.querySelector('#empty-copy')!.textContent = isPhone
+    ? 'Going live is available on PC web.'
+    : streams.size === 0 ? 'Start a broadcast and it will appear here.' : 'Try another search.'
+  document.querySelector<HTMLButtonElement>('#empty-go-live')!.hidden = isPhone || streams.size > 0
   void renderWatchPage()
 }
 
@@ -482,6 +497,10 @@ previewVideo.addEventListener('loadedmetadata', updateOverlayEditor)
 new ResizeObserver(updateOverlayEditor).observe(previewStage)
 
 function openBroadcastPage() {
+  if (isPhone && !publisher) {
+    showToast('Going live is available on PC web.')
+    return
+  }
   browsePage.hidden = true
   watchPage.hidden = true
   broadcastPage.hidden = false
@@ -630,6 +649,10 @@ document.querySelector<HTMLButtonElement>('#back-to-streams')!.addEventListener(
 searchInput.addEventListener('input', renderStreams)
 
 chooseScreenButton.addEventListener('click', async () => {
+  if (isPhone) {
+    showToast('Going live is available on PC web.')
+    return
+  }
   if (webcamLoading || (webcamCheckbox.checked && !webcamStream)) {
     showToast('Wait for webcam access to finish, or turn off the webcam overlay.')
     return
@@ -685,6 +708,10 @@ chooseScreenButton.addEventListener('click', async () => {
 })
 
 document.querySelector<HTMLButtonElement>('#start-broadcast')!.addEventListener('click', async () => {
+  if (isPhone) {
+    showToast('Going live is available on PC web.')
+    return
+  }
   if (publisher || starting) return
   if (!guestSessionReady) {
     showToast('The guest session is still loading. Please try again.')
