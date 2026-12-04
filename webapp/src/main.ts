@@ -342,6 +342,13 @@ async function renderWatchPage() {
         mark('first video frame rendered')
       }
     })
+    player.signals.run(effect => {
+      const display = effect.get(player.video.out.display)
+      if (!display?.width || !display.height) return
+      const aspectRatio = `${display.width} / ${display.height}`
+      watchHost.style.aspectRatio = aspectRatio
+      player.style.aspectRatio = aspectRatio
+    })
     player.setAttribute('muted', '')
     player.setAttribute('delay', '750ms')
     player.setAttribute('buffer', '0ms')
