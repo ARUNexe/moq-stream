@@ -165,7 +165,6 @@ export async function prepareScreenShare(camera: MediaStream | undefined, onEnde
             const request = (event as CustomEvent<{ broadcast: string; group: number }>).detail
             if (request?.broadcast !== broadcastPath || request.group !== 67) return
             ;(broadcast.catalog as Publish.CatalogProducer & { refresh(): void }).refresh()
-            console.info('[moq fetch] group 67 triggered a fresh catalog snapshot for subscribers')
           }
           window.addEventListener('moq:fetch-catalog-refresh', onCatalogRefreshFetch)
           cleanup.push(() => window.removeEventListener('moq:fetch-catalog-refresh', onCatalogRefreshFetch))
