@@ -91,7 +91,11 @@ function patchNet(relativeFile, edits, label) {
   for (const [before, after] of edits) {
     if (text.includes(after)) continue
     if (text.split(before).length !== 2) {
-      if (label === 'FETCH publisher' && text.includes('Only standalone whole-group FETCH is supported')) continue
+      // The later FETCH edits change the installed handler. Its opening stays the same.
+      if (label === 'FETCH publisher' && (
+        text.includes('Only standalone whole-group FETCH is supported') ||
+        text.includes('const version = this.#session.version;\n        // Reply to draft-18 FETCH without waiting for a published track group.')
+      )) continue
       if (label === 'same-session FETCH subscriber' && text.includes('async fetch(broadcast, trackName, group)')) continue
       if (label === 'same-session FETCH response handling' && text.includes('FetchHeader.decode(stream, version)')) continue
       throw new Error(`Unexpected @moq/net source; ${label} patch was not applied.`)
