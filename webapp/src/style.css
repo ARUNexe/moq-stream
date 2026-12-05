@@ -175,7 +175,6 @@ button { color: inherit; }
 .stream-card-live { margin-left: auto; display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; color: #a8aa9f; font: 8px var(--mono); letter-spacing: .08em; }
 .stream-card-live i, .watch-live i { width: 6px; height: 6px; border-radius: 50%; background: #d9675e; box-shadow: 0 0 8px #d9675e66; }
 .stream-card-arrow { color: var(--lime); font-size: 16px; }
-.watch-page { max-width: 930px; margin: 0 auto; }
 .back-button { padding: 0; border: 0; background: transparent; color: #a7a99e; font-size: 12px; cursor: pointer; }
 .back-button:hover { color: var(--lime); }
 .back-button span { margin-left: 5px; }
@@ -183,13 +182,10 @@ button { color: inherit; }
 .watch-heading .eyebrow { margin-bottom: 7px; }
 .watch-heading h1 { margin: 0; font: 600 24px Manrope, sans-serif; letter-spacing: -.5px; }
 .watch-live { display: inline-flex; align-items: center; gap: 7px; color: #c7c8bd; font: 9px var(--mono); letter-spacing: .1em; }
-.watch-player { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #30312b; border-radius: 8px; background: #080907; }
+.watch-player { aspect-ratio: var(--watch-aspect); overflow: hidden; border: 1px solid #252620; border-radius: 8px; background: #080907; }
 .watch-player moq-watch-ui { display: block; width: 100%; }
-.watch-player moq-watch { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
-.watch-player canvas { display: block; width: 100%; height: 100%; }
-.watch-player canvas { object-fit: contain; }
-.watch-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; color: var(--muted); font-size: 11px; }
-@media (max-width: 600px) { .watch-heading { margin-top: 25px; } .watch-heading h1 { font-size: 20px; } .watch-player { margin-top: 4px; } .watch-footer { align-items: flex-start; flex-wrap: wrap; gap: 8px; } .watch-footer > span { flex: 1 0 100%; } }
+.watch-player moq-watch { display: block; width: 100%; aspect-ratio: var(--watch-aspect); }
+.watch-player canvas { position: absolute; inset: 0; display: block; width: 100%; min-height: 100%; max-height: 100%; object-fit: contain; }
 
 /* Stream cards open a dedicated player page. */
 .stream-card {
@@ -220,11 +216,24 @@ button { color: inherit; }
 .stream-card-details .stream-card-owner { overflow: hidden; margin: 0; color: #92948a; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .stream-card:hover { transform: translateY(-2px); border-color: #69724e; }
 .stream-card:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
-.watch-page { position: fixed; inset: 0; z-index: 8; width: 100%; max-width: none; margin: 0; padding: 20px clamp(16px, 4vw, 64px) 24px; overflow: auto; background: #0c0d0b; }
+.watch-page {
+  --watch-aspect: calc(16 / 9);
+  position: fixed; inset: 0; z-index: 8; display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(128px, 1fr);
+  padding: 20px clamp(16px, 4vw, 64px) 24px; overflow: auto; background: #0c0d0b;
+}
 .watch-toolbar { display: flex; align-items: center; justify-content: space-between; }
-.watch-heading { max-width: 1280px; margin: 20px auto 14px; }
-.watch-heading h1 { font-size: clamp(18px, 2.5vw, 26px); }
-.watch-player { width: min(100%, 1600px); aspect-ratio: 16 / 9; margin: 0 auto; border: 1px solid #252620; border-radius: 8px; }
-.watch-footer { width: min(100%, 1600px); margin: 0 auto; }
+.watch-heading { width: min(100%, 1280px); margin: 20px auto 14px; gap: 12px; }
+.watch-heading h1 { font-size: clamp(18px, 2.5vw, 26px); overflow-wrap: anywhere; }
+.watch-live { flex-shrink: 0; }
+.watch-stage {
+  --watch-footer-height: 28px;
+  --watch-player-width: min(100%, 1600px, calc((100cqh - var(--watch-footer-height)) * var(--watch-aspect)));
+  container-type: size;
+}
+.watch-player, .watch-footer { width: var(--watch-player-width); margin: 0 auto; }
+.watch-footer { padding-top: 12px; color: var(--muted); font-size: 11px; line-height: 16px; }
+.watch-footer span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 600px) { .watch-page { padding: 14px 12px 20px; } .watch-heading { margin: 18px 0 12px; } }
 @media (max-width: 600px) { .profile-button > span:last-child { display: none; } .profile-card { padding: 24px 20px; } }

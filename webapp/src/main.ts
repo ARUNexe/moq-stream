@@ -41,8 +41,9 @@ app.innerHTML = `
   <section class="watch-page" id="watch-page" hidden aria-live="polite">
     <div class="watch-toolbar"><button class="back-button" id="back-to-streams" type="button">&#x2190;<span>All streams</span></button></div>
     <div class="watch-heading"><div><p class="eyebrow">NOW WATCHING</p><h1 id="watch-title"></h1></div><span class="watch-live"><i></i> LIVE</span></div>
-    <div class="watch-player" id="watch-player"></div>
-    <div class="watch-footer"><span id="watch-creator">Live creator</span>
+    <div class="watch-stage">
+      <div class="watch-player" id="watch-player"></div>
+      <div class="watch-footer"><span id="watch-creator">Live creator</span></div>
     </div>
   </section>
 
@@ -299,6 +300,7 @@ async function renderWatchPage() {
   watchPage.hidden = false
   if (watchHost.dataset.streamId === streamId && watchHost.childNodes.length > 0) return
   watchHost.replaceChildren()
+  watchPage.style.removeProperty('--watch-aspect')
   watchHost.dataset.streamId = streamId
   if (!stream) return
   const startupAt = performance.now()
@@ -345,9 +347,7 @@ async function renderWatchPage() {
     player.signals.run(effect => {
       const display = effect.get(player.video.out.display)
       if (!display?.width || !display.height) return
-      const aspectRatio = `${display.width} / ${display.height}`
-      watchHost.style.aspectRatio = aspectRatio
-      player.style.aspectRatio = aspectRatio
+      watchPage.style.setProperty('--watch-aspect', String(display.width / display.height))
     })
     player.setAttribute('muted', '')
     player.setAttribute('delay', '750ms')
