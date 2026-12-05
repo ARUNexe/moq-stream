@@ -5,13 +5,13 @@
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, extname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const input = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('./public_domain_cartoons.mp4', import.meta.url))
 const site = new URL(process.argv[3] ?? 'http://localhost:3000')
-const title = `${basename(input, extname(input)).slice(0, 68)} (Chrome)`
+const title = 'Public Domain Cartoons'
 const chrome = process.env.CHROME_BIN || (process.platform === 'win32'
   ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe')
   : 'google-chrome')
