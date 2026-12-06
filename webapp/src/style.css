@@ -276,6 +276,7 @@ button { color: inherit; }
 .stream-thumbnail-fallback { background: radial-gradient(ellipse at 50% 45%, #343a23, #11120f 72%); }
 .stream-card-live { position: absolute; top: 10px; left: 10px; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border-radius: 4px; background: #d24b40; color: white; font: 8px var(--mono); letter-spacing: .08em; }
 .stream-card-live i { width: 5px; height: 5px; border-radius: 50%; background: white; }
+.stream-card-viewers { margin-left: 3px; padding-left: 7px; border-left: 1px solid #ffffff66; font: 8px var(--mono); letter-spacing: 0; }
 .stream-card-details { display: flex; align-items: flex-start; gap: 10px; padding: 12px; }
 .stream-card-details .creator-avatar { width: 36px; height: 36px; flex: 0 0 36px; }
 .stream-card-details .card-copy { min-width: 0; padding-top: 1px; }
@@ -294,6 +295,7 @@ button { color: inherit; }
 .watch-heading { width: min(100%, 1280px); margin: 20px auto 14px; gap: 12px; }
 .watch-heading h1 { font-size: clamp(18px, 2.5vw, 26px); overflow-wrap: anywhere; }
 .watch-live { flex-shrink: 0; }
+.watch-viewer-count { margin-left: 4px; padding-left: 8px; border-left: 1px solid #5a5b52; color: #c7c8bd; letter-spacing: 0; }
 .watch-stage {
   --watch-footer-height: 28px;
   --watch-player-width: min(100%, 1600px, calc((100cqh - var(--watch-footer-height)) * var(--watch-aspect)));

@@ -19,7 +19,7 @@ use crate::{
     state::AppState,
     streams::{
         create_stream, get_thumbnail, list_streams, put_thumbnail, start_stream, stop_stream,
-        stream_heartbeat, subscribe_credentials,
+        stream_heartbeat, subscribe_credentials, viewer_heartbeat, viewer_leave,
     },
 };
 
@@ -93,6 +93,10 @@ pub(crate) async fn run() -> io::Result<()> {
         .route("/api/streams/{id}/start", post(start_stream))
         .route("/api/streams/{id}/heartbeat", post(stream_heartbeat))
         .route("/api/streams/{id}/subscribe", get(subscribe_credentials))
+        .route(
+            "/api/streams/{id}/viewers",
+            post(viewer_heartbeat).delete(viewer_leave),
+        )
         .route(
             "/api/streams/{id}/thumbnail",
             get(get_thumbnail)

@@ -43,6 +43,12 @@ pub(crate) struct PublicStream {
     path: String,
     created_at: chrono::DateTime<Utc>,
     thumbnail_updated_at: Option<chrono::DateTime<Utc>>,
+    viewer_count: i64,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ViewerSessionRequest {
+    session_id: Uuid,
 }
 
 #[derive(Serialize)]
@@ -351,7 +357,9 @@ pub(crate) async fn list_streams(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<PublicStream>>, ApiError> {
     let rows = sqlx::query(
-        "SELECT s.id, s.title, s.path, s.created_at, s.thumbnail_updated_at, g.username FROM streams s \
+        "SELECT s.id, s.title, s.path, s.created_at, s.thumbnail_updated_at, g.username, \
+         (SELECT COUNT(*) FROM viewer_sessions v WHERE v.stream_id = s.id \
+          AND v.last_seen_at > NOW() - INTERVAL '45 seconds') AS viewer_count FROM streams s \
          JOIN guests g ON g.id = s.owner_guest_id \
          WHERE s.status = 'live' ORDER BY s.created_at DESC",
     )
@@ -367,9 +375,50 @@ pub(crate) async fn list_streams(
             path: row.get("path"),
             created_at: row.get("created_at"),
             thumbnail_updated_at: row.get("thumbnail_updated_at"),
+            viewer_count: row.get("viewer_count"),
         })
         .collect();
     Ok(Json(streams))
+}
+
+pub(crate) async fn viewer_heartbeat(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(stream_id): Path<Uuid>,
+    Json(request): Json<ViewerSessionRequest>,
+) -> Result<StatusCode, ApiError> {
+    let _guest_id = require_guest(&state, &headers).await?;
+    let rows = sqlx::query(
+        "INSERT INTO viewer_sessions (stream_id, session_id, last_seen_at) \
+         SELECT id, $2, NOW() FROM streams WHERE id = $1 AND status = 'live' \
+         ON CONFLICT (stream_id, session_id) DO UPDATE SET last_seen_at = NOW()",
+    )
+    .bind(stream_id)
+    .bind(request.session_id)
+    .execute(&state.db)
+    .await
+    .map_err(|error| ApiError::database("record viewer heartbeat", error))?
+    .rows_affected();
+    if rows == 0 {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Live stream not found"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn viewer_leave(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(stream_id): Path<Uuid>,
+    Json(request): Json<ViewerSessionRequest>,
+) -> Result<StatusCode, ApiError> {
+    let _guest_id = require_guest(&state, &headers).await?;
+    sqlx::query("DELETE FROM viewer_sessions WHERE stream_id = $1 AND session_id = $2")
+        .bind(stream_id)
+        .bind(request.session_id)
+        .execute(&state.db)
+        .await
+        .map_err(|error| ApiError::database("remove viewer session", error))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(crate) async fn put_thumbnail(

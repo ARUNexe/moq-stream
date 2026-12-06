@@ -41,6 +41,15 @@ CREATE INDEX streams_live_created_idx ON streams (created_at DESC) WHERE status 
 CREATE INDEX streams_expired_lease_idx ON streams (publisher_lease_expires_at) WHERE status = 'live';
 CREATE INDEX streams_owner_created_idx ON streams (owner_guest_id, created_at DESC);
 
+CREATE TABLE viewer_sessions (
+    stream_id UUID NOT NULL REFERENCES streams(id) ON DELETE CASCADE,
+    session_id UUID NOT NULL,
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (stream_id, session_id)
+);
+
+CREATE INDEX viewer_sessions_active_idx ON viewer_sessions (stream_id, last_seen_at DESC);
+
 CREATE TABLE relays (
     id UUID PRIMARY KEY,
     stream_id UUID NOT NULL UNIQUE REFERENCES streams(id),

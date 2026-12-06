@@ -52,7 +52,7 @@ app.innerHTML = `
 
   <section class="watch-page" id="watch-page" hidden aria-live="polite">
     <div class="watch-toolbar"><button class="back-button" id="back-to-streams" type="button">&#x2190;<span>All streams</span></button></div>
-    <div class="watch-heading"><div><p class="eyebrow">NOW WATCHING</p><h1 id="watch-title"></h1></div><span class="watch-live"><i></i> LIVE</span></div>
+    <div class="watch-heading"><div><p class="eyebrow">NOW WATCHING</p><h1 id="watch-title"></h1></div><span class="watch-live"><i></i> LIVE <span class="watch-viewer-count" id="watch-viewer-count">0 watching</span></span></div>
     <div class="watch-stage">
       <div class="watch-player" id="watch-player"></div>
       <div class="watch-footer"><span id="watch-creator">Live creator</span></div>
@@ -104,7 +104,7 @@ app.innerHTML = `
   <div class="toast" id="toast" role="status"></div>
 `
 
-type StreamInfo = { stream_id: string; path: string; title: string; username: string; thumbnail_updated_at: string | null }
+type StreamInfo = { stream_id: string; path: string; title: string; username: string; thumbnail_updated_at: string | null; viewer_count: number }
 const streams = new Map<string, StreamInfo>()
 const streamGrid = document.querySelector<HTMLDivElement>('#stream-grid')!
 const browsePage = document.querySelector<HTMLElement>('#streams')!
@@ -131,6 +131,7 @@ const watchPage = document.querySelector<HTMLElement>('#watch-page')!
 const watchHost = document.querySelector<HTMLDivElement>('#watch-player')!
 const watchTitle = document.querySelector<HTMLHeadingElement>('#watch-title')!
 const watchCreator = document.querySelector<HTMLSpanElement>('#watch-creator')!
+const watchViewerCount = document.querySelector<HTMLSpanElement>('#watch-viewer-count')!
 const openProfileButton = document.querySelector<HTMLButtonElement>('#open-profile')!
 const profileDialog = document.querySelector<HTMLDialogElement>('#profile-dialog')!
 const usernameInput = document.querySelector<HTMLInputElement>('#username-input')!
@@ -148,6 +149,35 @@ if (isPhone) {
 }
 
 type RelayCredentials = { relay_url: string; token: string }
+type ViewerPresence = { streamId: string; sessionId: string; timer: number }
+let viewerPresence: ViewerPresence | undefined
+
+function startViewerPresence(streamId: string) {
+  if (viewerPresence?.streamId === streamId) return
+  stopViewerPresence()
+  const sessionId = crypto.randomUUID()
+  const sendHeartbeat = () => {
+    if (watchStreamId() !== streamId) return
+    void apiRequest<void>(`/api/streams/${encodeURIComponent(streamId)}/viewers`, {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionId }),
+    }).catch(error => console.warn('Could not update viewer presence', error))
+  }
+  viewerPresence = { streamId, sessionId, timer: window.setInterval(sendHeartbeat, 15_000) }
+  sendHeartbeat()
+}
+
+function stopViewerPresence() {
+  if (!viewerPresence) return
+  const current = viewerPresence
+  viewerPresence = undefined
+  window.clearInterval(current.timer)
+  void apiRequest<void>(`/api/streams/${encodeURIComponent(current.streamId)}/viewers`, {
+    method: 'DELETE',
+    body: JSON.stringify({ session_id: current.sessionId }),
+  }).catch(() => {})
+}
+
 type GuestSessionResponse = { guest_id: string; username: string; created: boolean }
 type PublishCredentials = RelayCredentials & {
   stream_id: string
@@ -222,6 +252,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch { /* Keep the status message when the response has no JSON body. */ }
     throw new Error(message)
   }
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 
@@ -291,7 +322,12 @@ function makeStreamCard(stream: StreamInfo) {
   liveBadge.className = 'stream-card-live'
   const liveDot = document.createElement('i')
   liveDot.setAttribute('aria-hidden', 'true')
-  liveBadge.append(liveDot, document.createTextNode('LIVE'))
+  const liveLabel = document.createElement('span')
+  liveLabel.textContent = 'LIVE'
+  const viewers = document.createElement('span')
+  viewers.className = 'stream-card-viewers'
+  viewers.textContent = `${stream.viewer_count} watching`
+  liveBadge.append(liveDot, liveLabel, viewers)
   media.append(thumbnailFallback, thumbnail, liveBadge)
   const details = document.createElement('span')
   details.className = 'stream-card-details'
@@ -327,6 +363,7 @@ function watchStreamId() {
 
 async function renderWatchPage() {
   const streamId = watchStreamId()
+  if (viewerPresence && viewerPresence.streamId !== streamId) stopViewerPresence()
   const aboutIsActive = !streamId && location.hash === '#about'
   browsePage.hidden = Boolean(streamId) || aboutIsActive
   aboutPage.hidden = !aboutIsActive
@@ -342,6 +379,7 @@ async function renderWatchPage() {
     markAppStartup('watch route detected')
   }
   if (!streamId) {
+    stopViewerPresence()
     watchPage.hidden = true
     watchHost.replaceChildren()
     delete watchHost.dataset.streamId
@@ -351,6 +389,7 @@ async function renderWatchPage() {
   const stream = streams.get(streamId)
   watchTitle.textContent = stream?.title ?? 'Live stream'
   watchCreator.textContent = stream ? `Live creator · ${stream.username}` : 'Live creator'
+  watchViewerCount.textContent = `${stream?.viewer_count ?? 0} watching`
   watchPage.hidden = false
   if (watchHost.dataset.streamId === streamId && watchHost.childNodes.length > 0) return
   watchHost.replaceChildren()
@@ -381,6 +420,7 @@ async function renderWatchPage() {
         connectionStatus = status
         mark('relay ' + status)
       }
+      if (status === 'connected') startViewerPresence(streamId)
       if (effect.get(player.broadcast.out.active) && !hasBroadcast) {
         hasBroadcast = true
         mark('broadcast active')
@@ -457,6 +497,7 @@ function renderStreams() {
     }
     card.querySelector('.stream-card-title')!.textContent = stream.title
     card.querySelector('.stream-card-owner')!.textContent = `by ${stream.username}`
+    card.querySelector('.stream-card-viewers')!.textContent = `${stream.viewer_count} watching`
     const thumbnail = card.querySelector<HTMLImageElement>('.stream-thumbnail')!
     const fallback = card.querySelector<HTMLElement>('.stream-thumbnail-fallback')!
     if (stream.thumbnail_updated_at) {
