@@ -19,7 +19,7 @@ let initialStreamListLoaded = false
 app.innerHTML = `
   <header class="topbar">
     <a class="brand" href="#streams" aria-label="Moq Live home"><span class="brand-mark">m</span><span>moq<span class="brand-dot">.</span>live</span></a>
-    <nav class="main-nav" aria-label="Main navigation"><a class="nav-link active" href="#streams">Browse</a></nav>
+    <nav class="main-nav" aria-label="Main navigation"><a class="nav-link" data-route="browse" href="#streams">Browse</a><a class="nav-link" data-route="about" href="#about">About</a></nav>
     <div class="topbar-actions"><span class="relay-status"><i></i> SERVER</span><button class="go-live-button" id="open-live"><span class="plus">+</span> Go live</button><button class="profile-button" id="open-profile" type="button" aria-label="Edit username"><span class="avatar" id="username-avatar">G</span><span id="username-label">Guest</span></button></div>
   </header>
 
@@ -36,6 +36,18 @@ app.innerHTML = `
       <div id="empty-state" class="empty-state" hidden><div class="empty-icon">&#x223F;</div><h3 id="empty-title">No live streams yet</h3><p id="empty-copy">Start a broadcast and it will appear here.</p><button class="empty-action" id="empty-go-live">Go live <span>&#x2197;</span></button></div>
     </section>
     <footer class="site-footer"><span>LOW LATENCY VIDEO, POWERED BY <b>MOQ</b> <span class="footer-spark">&#x2733;</span> CLOUDFLARE</span></footer>
+  </main>
+
+  <main class="about-page" id="about-page" hidden>
+    <p class="eyebrow">ABOUT MOQ LIVE</p>
+    <h1>Live video, built for low delay.</h1>
+    <p class="about-intro">Moq Live lets people start a live stream and watch it with low delay in a web browser.</p>
+    <section class="about-card" aria-labelledby="about-how-title">
+      <h2 id="about-how-title">How it works</h2>
+      <p>The website uses a small Rust server to load the app, list active streams, and issue access details. When a creator goes live, the server asks Cloudflare to create a MoQ relay for that stream. The creator’s browser sends the media to the relay, and viewers’ browsers connect to the same relay to receive it.</p>
+      <p>The relay carries the live media between browsers. The Rust server manages stream details and access; it does not process the video.</p>
+    </section>
+    <div class="about-links"><a class="about-link" href="https://arunix.in/blogs/live-moq.html" target="_blank" rel="noopener noreferrer">Read the detailed blog <span aria-hidden="true">&#x2197;</span></a><a class="about-link" href="https://arunix.in/" target="_blank" rel="noopener noreferrer">Visit arunix.in <span aria-hidden="true">&#x2197;</span></a></div>
   </main>
 
   <section class="watch-page" id="watch-page" hidden aria-live="polite">
@@ -96,6 +108,7 @@ type StreamInfo = { stream_id: string; path: string; title: string; username: st
 const streams = new Map<string, StreamInfo>()
 const streamGrid = document.querySelector<HTMLDivElement>('#stream-grid')!
 const browsePage = document.querySelector<HTMLElement>('#streams')!
+const aboutPage = document.querySelector<HTMLElement>('#about-page')!
 const emptyState = document.querySelector<HTMLDivElement>('#empty-state')!
 const streamCount = document.querySelector<HTMLSpanElement>('#stream-count')!
 const searchInput = document.querySelector<HTMLInputElement>('#stream-search')!
@@ -157,6 +170,37 @@ let webcamStream: MediaStream | null = null
 let webcamLoading = false
 let shareSession: ScreenShareSession | null = null
 let overlayPosition: OverlayPosition = { x: 0.735, y: 0.84, width: 0.24 }
+type WakeLockSentinelLike = { released: boolean; release(): Promise<void>; addEventListener(type: 'release', listener: () => void): void }
+const screenWakeLock = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockSentinelLike> } }).wakeLock
+let watchWakeLock: WakeLockSentinelLike | null = null
+let wakeLockRequestPending = false
+
+async function syncWatchWakeLock() {
+  const shouldHold = Boolean(watchStreamId()) && document.visibilityState === 'visible'
+  if (!shouldHold) {
+    const currentLock = watchWakeLock
+    watchWakeLock = null
+    if (currentLock && !currentLock.released) await currentLock.release().catch(() => undefined)
+    return
+  }
+  if (!screenWakeLock || watchWakeLock && !watchWakeLock.released || wakeLockRequestPending) return
+  wakeLockRequestPending = true
+  try {
+    const lock = await screenWakeLock.request('screen')
+    if (!watchStreamId() || document.visibilityState !== 'visible') {
+      await lock.release().catch(() => undefined)
+      return
+    }
+    watchWakeLock = lock
+    lock.addEventListener('release', () => {
+      if (watchWakeLock === lock) watchWakeLock = null
+    })
+  } catch {
+    // Wake locks can be unavailable or denied by the browser or device.
+  } finally {
+    wakeLockRequestPending = false
+  }
+}
 
 function releaseWebcam() {
   webcamStream?.getTracks().forEach(track => track.stop())
@@ -283,6 +327,16 @@ function watchStreamId() {
 
 async function renderWatchPage() {
   const streamId = watchStreamId()
+  const aboutIsActive = !streamId && location.hash === '#about'
+  browsePage.hidden = Boolean(streamId) || aboutIsActive
+  aboutPage.hidden = !aboutIsActive
+  document.querySelectorAll<HTMLAnchorElement>('.nav-link').forEach(link => {
+    const active = link.dataset.route === (aboutIsActive ? 'about' : 'browse')
+    link.classList.toggle('active', active)
+    if (active) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  })
+  void syncWatchWakeLock()
   if (streamId && !watchRouteSeen) {
     watchRouteSeen = true
     markAppStartup('watch route detected')
@@ -800,6 +854,7 @@ function showToast(message: string) {
 searchInput.value = ''
 renderStreams()
 window.addEventListener('hashchange', () => void renderWatchPage())
+document.addEventListener('visibilitychange', () => void syncWatchWakeLock())
 void (async () => {
   try {
     markAppStartup('guest session request sent')
