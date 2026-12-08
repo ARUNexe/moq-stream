@@ -75,7 +75,7 @@ app.innerHTML = `
        <div id="studio-setup">
         <label class="field-label" for="stream-title">STREAM TITLE</label>
         <input class="title-input" id="stream-title" maxlength="48" placeholder="What are you streaming?" autocomplete="off">
-        <p class="field-help">Select a tab, window, or entire screen. Enable audio sharing in the picker.</p>
+        <p class="field-help">Select a tab, window, or entire screen. Audio sharing is optional.</p>
         <label class="webcam-option"><input id="webcam-overlay" type="checkbox"><span><b>Add webcam overlay</b><small>Move and resize it anywhere in the preview.</small></span></label>
         <p class="field-help" id="capture-error" role="alert" hidden></p>
         <button class="source-button" id="choose-screen" type="button">Choose screen &amp; preview <span>&#x2197;</span></button>
