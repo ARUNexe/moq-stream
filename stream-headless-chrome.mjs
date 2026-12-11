@@ -26,12 +26,15 @@ function logError(message) {
   console.error(`${new Date().toISOString()} ERROR ${message}`)
 }
 
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     logError(`Received ${signal}; stopping the broadcast and cleaning up`)
     shutdown.abort(new Error(`Received ${signal}`))
   })
 }
+// A terminal or SSH session can send SIGHUP when it closes. This process is
+// meant to run as a service, so that signal must not stop a live broadcast.
+process.on('SIGHUP', () => log('Received SIGHUP; ignoring it to keep the broadcast live'))
 process.on('exit', code => {
   // Write synchronously so this final line is not lost during process exit.
   try { writeSync(2, `${new Date().toISOString()} Node process exiting with code ${code}\n`) } catch {}
