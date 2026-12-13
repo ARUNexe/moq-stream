@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server benchmark charts</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      color: #172033;
+      background: #f4f6fa;
+    }
+    body { margin: 0; }
+    main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; }
+    p { line-height: 1.5; }
+    .panel, .chart-card {
+      background: #fff;
+      border: 1px solid #dce2eb;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px #15213b0a;
+    }
+    .panel { padding: 16px; margin: 18px 0; }
+    .file-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    input, button { font: inherit; }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 14px;
+      color: #fff;
+      background: #2457c5;
+      cursor: pointer;
+    }
+    button:disabled { background: #8795ae; cursor: default; }
+    #status { color: #42506a; }
+    #summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .metric { padding: 12px; border-radius: 8px; background: #f3f6fc; }
+    .metric b { display: block; margin-top: 5px; font-size: 1.25rem; }
+    #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+    .chart-card { padding: 14px; min-width: 0; }
+    .chart-card h2 { font-size: 1rem; margin: 0 0 6px; }
+    canvas { display: block; width: 100%; height: 230px; }
+    .hint { color: #53617a; font-size: .92rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Server benchmark charts</h1>
+    <p>Select the CSV file from the collector. The page reads the file in your browser and plots each metric over time.</p>
+
+    <section class="panel" aria-label="CSV file controls">
+      <div class="file-row">
+        <input id="csv-file" type="file" accept=".csv,text/csv">
+        <button id="reload" type="button" disabled>Reload charts</button>
+        <span id="status" role="status">Choose a CSV file to begin.</span>
+      </div>
+      <p class="hint">Default CSV path: <code>benchmark/server-stats.csv</code>. The collector must run with <code>sudo</code> to count all processes.</p>
+      <div id="summary" aria-live="polite"></div>
+    </section>
+
+    <section id="charts" aria-label="System metrics over time"></section>
+  </main>
+
+  <script>
+    const metrics = [
+      { key: 'cpu_percent', label: 'CPU use', unit: '%', color: '#2457c5', fixedMax: 100 },
+      { key: 'ram_percent', label: 'RAM use', unit: '%', color: '#16845b', fixedMax: 100 },
+      { key: 'disk_used_percent', label: 'Root disk use', unit: '%', color: '#b45511', fixedMax: 100 },
+      { key: 'thread_count', label: 'System threads', unit: '', color: '#7846b8' },
+      { key: 'open_fd_count', label: 'Open file descriptors', unit: '', color: '#c13d67' },
+    ];
+    const input = document.querySelector('#csv-file');
+    const reload = document.querySelector('#reload');
+    const status = document.querySelector('#status');
+    const summary = document.querySelector('#summary');
+    const charts = document.querySelector('#charts');
+    let rows = [];
+    let fileName = '';
+
+    function parseCsv(text) {
+      const table = [];
+      let row = [];
+      let field = '';
+      let quoted = false;
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (quoted) {
+          if (char === '"' && text[i + 1] === '"') { field += '"'; i++; }
+          else if (char === '"') quoted = false;
+          else field += char;
+        } else if (char === '"') quoted = true;
+        else if (char === ',') { row.push(field); field = ''; }
+        else if (char === '\n') {
+          row.push(field.replace(/\r$/, ''));
+          if (row.some(value => value !== '')) table.push(row);
+          row = [];
+          field = '';
+        } else field += char;
+      }
+      if (field !== '' || row.length) {
+        row.push(field.replace(/\r$/, ''));
+        if (row.some(value => value !== '')) table.push(row);
+      }
+      if (table.length < 2) throw new Error('The CSV has no sample rows.');
+
+      const header = table[0];
+      const indexes = Object.fromEntries(header.map((name, index) => [name.trim(), index]));
+      for (const key of ['timestamp_utc', ...metrics.map(metric => metric.key)]) {
+        if (!(key in indexes)) throw new Error(`The CSV is missing the “${key}” column.`);
+      }
+      return table.slice(1).map(values => {
+        const item = { timestamp: values[indexes.timestamp_utc] };
+        for (const metric of metrics) item[metric.key] = Number(values[indexes[metric.key]]);
+        return item;
+      }).filter(item => item.timestamp && metrics.every(metric => Number.isFinite(item[metric.key])));
+    }
+
+    function formatValue(value, metric) {
+      return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: metric.unit ? 2 : 0 }).format(value)}${metric.unit}`;
+    }
+
+    function drawChart(canvas, metric) {
+      const rect = canvas.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * ratio));
+      canvas.height = Math.max(1, Math.floor(rect.height * ratio));
+      const ctx = canvas.getContext('2d');
+      ctx.scale(ratio, ratio);
+
+      const width = rect.width;
+      const height = rect.height;
+      const pad = { left: 58, right: 14, top: 14, bottom: 34 };
+      const plotWidth = width - pad.left - pad.right;
+      const plotHeight = height - pad.top - pad.bottom;
+      const values = rows.map(row => row[metric.key]);
+      let min = metric.fixedMax === undefined ? Math.min(...values) : 0;
+      let max = metric.fixedMax === undefined ? Math.max(...values) : metric.fixedMax;
+      if (min === max) { min = Math.max(0, min - 1); max += 1; }
+      else if (metric.fixedMax === undefined) {
+        const margin = (max - min) * .08;
+        min = Math.max(0, min - margin);
+        max += margin;
+      }
+
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#e4e9f1';
+      ctx.fillStyle = '#617089';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.top + plotHeight * i / 4;
+        const value = max - (max - min) * i / 4;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(width - pad.right, y);
+        ctx.stroke();
+        ctx.textAlign = 'right';
+        ctx.fillText(formatValue(value, metric), pad.left - 8, y);
+      }
+
+      ctx.strokeStyle = metric.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      values.forEach((value, index) => {
+        const x = pad.left + (values.length === 1 ? plotWidth / 2 : plotWidth * index / (values.length - 1));
+        const y = pad.top + (max - value) * plotHeight / (max - min);
+        if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      ctx.fillStyle = '#617089';
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
+      ctx.fillText(rows[0].timestamp.replace('T', ' ').replace('Z', ' UTC'), pad.left, height - 8);
+      ctx.textAlign = 'right';
+      ctx.fillText(rows.at(-1).timestamp.replace('T', ' ').replace('Z', ' UTC'), width - pad.right, height - 8);
+    }
+
+    function render() {
+      if (!rows.length) return;
+      summary.replaceChildren();
+      for (const metric of metrics) {
+        const value = rows.at(-1)[metric.key];
+        const card = document.createElement('div');
+        card.className = 'metric';
+        const label = document.createElement('span');
+        label.textContent = `Latest ${metric.label}`;
+        const number = document.createElement('b');
+        number.textContent = formatValue(value, metric);
+        card.append(label, number);
+        summary.append(card);
+      }
+
+      charts.replaceChildren();
+      for (const metric of metrics) {
+        const card = document.createElement('article');
+        card.className = 'chart-card';
+        const title = document.createElement('h2');
+        title.textContent = metric.label;
+        const canvas = document.createElement('canvas');
+        canvas.setAttribute('aria-label', `${metric.label} chart`);
+        card.append(title, canvas);
+        charts.append(card);
+        drawChart(canvas, metric);
+      }
+      reload.disabled = false;
+      status.textContent = `${rows.length} samples loaded from ${fileName}. Times use UTC.`;
+    }
+
+    async function loadFile(file) {
+      if (!file) return;
+      try {
+        rows = parseCsv(await file.text());
+        fileName = file.name;
+        render();
+      } catch (error) {
+        rows = [];
+        charts.replaceChildren();
+        summary.replaceChildren();
+        reload.disabled = true;
+        status.textContent = error.message;
+      }
+    }
+
+    input.addEventListener('change', () => loadFile(input.files[0]));
+    reload.addEventListener('click', () => loadFile(input.files[0]));
+    window.addEventListener('resize', render);
+  </script>
+</body>
+</html>

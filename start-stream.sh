@@ -82,7 +82,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=$(id -un)
-WorkingDirectory=$(systemd_quote "$ROOT_DIR")
+WorkingDirectory=$ROOT_DIR
 Environment=HOME=$(systemd_quote "$HOME")
 Environment=PATH=$(systemd_quote "$SERVICE_PATH")
 Environment=CHROME_BIN=$(systemd_quote "$CHROME_BIN")
