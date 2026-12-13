@@ -94,7 +94,9 @@ read_disk_used_percent() {
 }
 
 read_thread_count() {
-  awk '/^Threads:/ { total += $2 } END { print total + 0 }' /proc/[0-9]*/status 2>/dev/null
+  # Processes can exit after the shell expands this list. Keep the count from
+  # readable status files and continue if awk encounters that normal race.
+  awk '/^Threads:/ { total += $2 } END { print total + 0 }' /proc/[0-9]*/status 2>/dev/null || true
 }
 
 read_open_fd_count() {
